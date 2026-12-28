@@ -1,0 +1,6 @@
+.idea
+.vscode
+.agent
+build
+dist
+node_modules
