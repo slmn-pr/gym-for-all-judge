@@ -259,6 +259,32 @@ export class PrismaSessionRepository implements SessionRepository {
       : null;
   }
 
+  async findByTokenHash(tokenHash: string): Promise<Session | null> {
+    const session = await this.db.client.session.findUnique({
+      where: { tokenHash },
+    });
+    return session
+      ? {
+          id: session.id,
+          userId: session.userId,
+          tokenHash: session.tokenHash,
+          status: session.status === "REPLACED"
+            ? "REPLACED"
+            : session.status === "REVOKED"
+              ? "REVOKED"
+              : session.status === "LOGGED_OUT"
+                ? "LOGGED_OUT"
+                : session.status === "EXPIRED"
+                  ? "EXPIRED"
+                  : "ACTIVE",
+          createdAt: session.createdAt,
+          lastActivityAt: session.lastActivityAt,
+          invalidationAt: session.invalidationAt ?? undefined,
+          invalidationReason: session.invalidationReason ?? undefined,
+        }
+      : null;
+  }
+
   async findActiveByUser(userId: string): Promise<Session | null> {
     const session = await this.db.client.session.findFirst({
       where: { userId, status: "ACTIVE" },

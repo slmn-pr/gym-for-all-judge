@@ -199,6 +199,7 @@ export interface JudgeAssignmentRepository {
 
 export interface SessionRepository {
   findById(id: string): Promise<Session | null>;
+  findByTokenHash(tokenHash: string): Promise<Session | null>;
   findActiveByUser(userId: string): Promise<Session | null>;
   save(session: Omit<Session, "id" | "createdAt" | "lastActivityAt"> & {
     id?: string;

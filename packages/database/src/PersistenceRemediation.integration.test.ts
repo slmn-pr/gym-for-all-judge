@@ -477,6 +477,30 @@ test("correction rollback leaves no partial correction or audit record", async (
   assert.equal(await client.auditEvent.count(), 0);
 });
 
+test("session lookup by token hash and logout invalidation", async () => {
+  assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
+  await resetPersistenceData(client);
+  const userId = randomUUID();
+  await client.user.create({
+    data: {
+      id: userId,
+      displayName: "Session Hash Test",
+      role: "JUDGE",
+    },
+  });
+  const db = new PrismaDatabase(client);
+  const repository = new PrismaSessionRepository(db);
+  const tokenHash = `token-${randomUUID()}`;
+  const session = await repository.replaceActiveSession(userId, {
+    tokenHash,
+    status: "ACTIVE",
+  });
+
+  assert.equal((await repository.findByTokenHash(tokenHash))?.id, session.id);
+  await repository.invalidateActiveForUser(userId, "Explicit logout", new Date());
+  assert.equal((await repository.findByTokenHash(tokenHash))?.status, "REVOKED");
+});
+
 test("concurrent session replacements leave exactly one active session", async () => {
   assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
   await resetPersistenceData(client);
