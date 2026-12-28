@@ -6,3 +6,299 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum Role {
+  JUDGE
+  COMPETITION_SECRETARY
+  ADMINISTRATOR
+}
+
+enum AccountStatus {
+  ACTIVE
+  DEACTIVATED
+}
+
+enum TeamStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum JudgeAssignmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SessionStatus {
+  ACTIVE
+  REPLACED
+  REVOKED
+  LOGGED_OUT
+  EXPIRED
+}
+
+enum ScoringFormStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model User {
+  id            String            @id @default(uuid()) @db.Uuid
+  displayName   String
+  judgeNumber   String?
+  role          Role
+  accountStatus AccountStatus     @default(ACTIVE)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  assignments   JudgeAssignment[]
+  sessions      Session[]
+  auditEvents   AuditEvent[]      @relation("AuditActor")
+  corrections   ScoreCorrection[] @relation("CorrectionActor")
+}
+
+model Competition {
+  id              String                 @id @default(uuid()) @db.Uuid
+  name            String
+  competitionDate DateTime               @db.Date
+  venue           String
+  festivalType    String
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  teams           Team[]
+  assignments     JudgeAssignment[]
+  configurations  ScoringConfiguration[]
+  forms           ScoringForm[]
+  auditEvents     AuditEvent[]
+}
+
+model Team {
+  id               String        @id @default(uuid()) @db.Uuid
+  competitionId    String        @db.Uuid
+  name             String
+  teamNumber       String
+  coachName        String
+  performanceTheme String
+  performanceOrder Int
+  status           TeamStatus    @default(ACTIVE)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  competition      Competition   @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  forms            ScoringForm[]
+
+  @@unique([competitionId, performanceOrder])
+  @@index([competitionId])
+}
+
+model JudgeAssignment {
+  id            String                @id @default(uuid()) @db.Uuid
+  competitionId String                @db.Uuid
+  judgeId       String                @db.Uuid
+  judgeNumber   String?
+  status        JudgeAssignmentStatus @default(ACTIVE)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  competition   Competition           @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  judge         User                  @relation(fields: [judgeId], references: [id], onDelete: Restrict)
+  forms         ScoringForm[]
+
+  @@unique([competitionId, judgeId])
+  @@index([judgeId])
+}
+
+model Session {
+  id                 String        @id @default(uuid()) @db.Uuid
+  userId             String        @db.Uuid
+  tokenHash          String        @unique
+  status             SessionStatus @default(ACTIVE)
+  createdAt          DateTime      @default(now())
+  lastActivityAt     DateTime      @default(now())
+  invalidationAt     DateTime?
+  invalidationReason String?
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, lastActivityAt])
+}
+
+model ScoringConfiguration {
+  id            String             @id @default(uuid()) @db.Uuid
+  competitionId String?            @db.Uuid
+  version       Int
+  isActive      Boolean            @default(false)
+  approvedAt    DateTime?
+  createdAt     DateTime           @default(now())
+  competition   Competition?       @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  sections      ScoringSection[]
+  criteria      ScoringCriterion[]
+  submissions   FinalSubmission[]
+
+  @@unique([competitionId, version])
+  @@index([isActive])
+}
+
+model ScoringSection {
+  id              String               @id @default(uuid()) @db.Uuid
+  configurationId String               @db.Uuid
+  key             String
+  displayName     String?
+  displayOrder    Int
+  isActive        Boolean              @default(true)
+  configuration   ScoringConfiguration @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+  criteria        ScoringCriterion[]
+
+  @@unique([configurationId, key])
+  @@unique([configurationId, displayOrder])
+  @@index([configurationId])
+}
+
+model ScoringCriterion {
+  id              String                    @id @default(uuid()) @db.Uuid
+  configurationId String                    @db.Uuid
+  sectionId       String                    @db.Uuid
+  key             String
+  displayName     String?
+  displayOrder    Int
+  required        Boolean                   @default(true)
+  isActive        Boolean                   @default(true)
+  configuration   ScoringConfiguration      @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+  section         ScoringSection            @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  draftValues     DraftCriterionValue[]
+  snapshots       CriterionSnapshot[]
+  effectiveValues EffectiveCriterionValue[]
+  corrections     ScoreCorrection[]
+
+  @@unique([configurationId, key])
+  @@unique([sectionId, displayOrder])
+  @@index([configurationId])
+}
+
+model ScoringForm {
+  id              String                @id @default(uuid()) @db.Uuid
+  competitionId   String                @db.Uuid
+  teamId          String                @db.Uuid
+  assignmentId    String                @db.Uuid
+  status          ScoringFormStatus     @default(NOT_STARTED)
+  revision        Int                   @default(0)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  acknowledgedAt  DateTime?
+  competition     Competition           @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  team            Team                  @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  assignment      JudgeAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  draftValues     DraftCriterionValue[]
+  finalSubmission FinalSubmission?
+
+  @@unique([competitionId, teamId, assignmentId])
+  @@index([assignmentId])
+  @@index([teamId])
+}
+
+model DraftCriterionValue {
+  id             String           @id @default(uuid()) @db.Uuid
+  formId         String           @db.Uuid
+  criterionId    String           @db.Uuid
+  value          Decimal          @db.Decimal(4, 1)
+  revision       Int
+  acknowledgedAt DateTime         @default(now())
+  form           ScoringForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
+  criterion      ScoringCriterion @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+
+  @@unique([formId, criterionId])
+  @@index([formId, revision])
+}
+
+model FinalSubmission {
+  id              String                    @id @default(uuid()) @db.Uuid
+  formId          String                    @unique @db.Uuid
+  configurationId String                    @db.Uuid
+  idempotencyKey  String
+  submittedAt     DateTime                  @default(now())
+  isImmutable     Boolean                   @default(true)
+  form            ScoringForm               @relation(fields: [formId], references: [id], onDelete: Restrict)
+  configuration   ScoringConfiguration      @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  snapshots       CriterionSnapshot[]
+  corrections     ScoreCorrection[]
+  effectiveValues EffectiveCriterionValue[]
+
+  @@unique([formId, idempotencyKey])
+  @@index([configurationId])
+}
+
+model CriterionSnapshot {
+  id                    String           @id @default(uuid()) @db.Uuid
+  finalSubmissionId     String           @db.Uuid
+  criterionId           String           @db.Uuid
+  sectionKeySnapshot    String
+  sectionNameSnapshot   String?
+  criterionKeySnapshot  String
+  criterionNameSnapshot String?
+  displayOrderSnapshot  Int
+  requiredSnapshot      Boolean
+  submittedValue        Decimal          @db.Decimal(4, 1)
+  finalSubmission       FinalSubmission  @relation(fields: [finalSubmissionId], references: [id], onDelete: Restrict)
+  criterion             ScoringCriterion @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+
+  @@unique([finalSubmissionId, criterionId])
+  @@index([criterionId])
+}
+
+model ScoreCorrection {
+  id                     String           @id @default(uuid()) @db.Uuid
+  finalSubmissionId      String           @db.Uuid
+  criterionId            String           @db.Uuid
+  sequence               Int
+  effectiveResultVersion Int
+  previousValue          Decimal          @db.Decimal(4, 1)
+  newValue               Decimal          @db.Decimal(4, 1)
+  effectiveBefore        Decimal          @db.Decimal(4, 1)
+  effectiveAfter         Decimal          @db.Decimal(4, 1)
+  reason                 String
+  actorId                String           @db.Uuid
+  correlationId          String?
+  correctedAt            DateTime         @default(now())
+  finalSubmission        FinalSubmission  @relation(fields: [finalSubmissionId], references: [id], onDelete: Restrict)
+  criterion              ScoringCriterion @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+  actor                  User             @relation("CorrectionActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([finalSubmissionId, sequence])
+  @@unique([finalSubmissionId, criterionId, effectiveResultVersion])
+  @@index([actorId])
+}
+
+model EffectiveCriterionValue {
+  id                     String           @id @default(uuid()) @db.Uuid
+  finalSubmissionId      String           @db.Uuid
+  criterionId            String           @db.Uuid
+  effectiveResultVersion Int
+  value                  Decimal          @db.Decimal(4, 1)
+  isCurrent              Boolean         @default(true)
+  updatedAt              DateTime         @updatedAt
+  finalSubmission        FinalSubmission  @relation(fields: [finalSubmissionId], references: [id], onDelete: Restrict)
+  criterion              ScoringCriterion @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+
+  @@unique([finalSubmissionId, criterionId, effectiveResultVersion])
+  @@index([criterionId])
+}
+
+model AuditEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  actorId       String?      @db.Uuid
+  eventType     String
+  outcome       String
+  occurredAt    DateTime     @default(now())
+  competitionId String?      @db.Uuid
+  teamId        String?
+  targetType    String?
+  targetId      String?
+  previousValue Json?
+  newValue      Json?
+  reason        String?
+  correlationId String?
+  actor         User?        @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  competition   Competition? @relation(fields: [competitionId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, occurredAt])
+  @@index([competitionId, occurredAt])
+  @@index([eventType, occurredAt])
+  @@index([correlationId])
+}

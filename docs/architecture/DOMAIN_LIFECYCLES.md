@@ -114,13 +114,11 @@ stateDiagram-v2
   InProgress --> InProgress: save acknowledged draft
   InProgress --> Completed: validate and accept final submission
   Completed --> [*]
-
-  InProgress --> NotStarted: only if an explicitly approved rollback exists
 ```
 
 The source baseline does not permit an in-progress draft to move back to
-Not Started. The rollback transition above is not approved and must not be
-implemented unless explicitly added to requirements.
+Not Started. This rollback transition is not approved and is not part of the
+lifecycle implementation.
 
 ### State Definitions
 
@@ -182,14 +180,9 @@ traceability `SCORE-03`, `SCORE-06`, `SCORE-07`.
 
 ## Final Submission Lifecycle
 
-```mermaid
-stateDiagram-v2
-  [*] --> Processing
-  Processing --> Accepted
-  Processing --> Rejected
-  Accepted --> Accepted: repeat identical submission
-  Rejected --> Processing: corrected authorized retry
-```
+Processing and Rejected are technical/API synchronization outcomes, not
+persistent business lifecycle states. The server-confirmed business state is
+the accepted immutable final submission.
 
 Stable requirements:
 

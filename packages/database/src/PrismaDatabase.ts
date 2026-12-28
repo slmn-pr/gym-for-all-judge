@@ -1,7 +1,11 @@
 import { PrismaClient } from "@prisma/client";
 
 export class PrismaDatabase {
-  readonly client = new PrismaClient();
+  readonly client: PrismaClient;
+
+  constructor(client = new PrismaClient()) {
+    this.client = client;
+  }
 
   async connect(): Promise<void> {
     await this.client.$connect();

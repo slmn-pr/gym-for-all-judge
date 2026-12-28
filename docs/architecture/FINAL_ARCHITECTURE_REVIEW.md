@@ -133,9 +133,8 @@ No circular package dependency is introduced.
 - Completed.
 
 This matches the approved PRD state table. A second diagram also shows
-`InProgress -> NotStarted` only for an explicitly approved rollback, but that
-rollback is not approved. It should be described only as prohibited or removed
-from the active transition diagram.
+No `InProgress -> NotStarted` rollback transition is part of the active design.
+It is explicitly prohibited unless added to future approved requirements.
 
 The P0 revisions agree that `Not Started` may be derived and need not be a
 stored business entity.
