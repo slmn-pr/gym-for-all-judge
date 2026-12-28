@@ -89,11 +89,21 @@ Copy-Item apps/web/.env.example apps/web/.env
 Copy-Item packages/database/.env.example packages/database/.env
 ```
 
-The default local database URL is:
+The default local runtime database URL is:
 
 ```text
-postgresql://gym:gym@localhost:5432/gym_for_all?schema=public
+postgresql://gym_app_runtime:gym_runtime_change_me@localhost:5432/gym_for_all?schema=public
 ```
+
+Schema migrations use the separate `gym_app_migration` role:
+
+```text
+postgresql://gym_app_migration:gym_migration_change_me@localhost:5432/gym_for_all?schema=public
+```
+
+The password values in repository examples are local placeholders only. Set
+real, environment-specific secrets through the deployment secret manager and
+never commit credentials.
 
 ### 3. Start PostgreSQL
 

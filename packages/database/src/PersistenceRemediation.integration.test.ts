@@ -12,13 +12,19 @@ import {
 
 const databaseUrl = process.env.DATABASE_URL;
 const client = databaseUrl ? new PrismaClient() : null;
+const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL;
+const migrationClient = migrationDatabaseUrl
+  ? new PrismaClient({ datasourceUrl: migrationDatabaseUrl })
+  : null;
 
 after(async () => {
   await client?.$disconnect();
+  await migrationClient?.$disconnect();
 });
 
 async function resetPersistenceData(prisma: PrismaClient): Promise<void> {
-  await prisma.$executeRawUnsafe(`
+  const resetClient = migrationClient ?? prisma;
+  await resetClient.$executeRawUnsafe(`
     TRUNCATE TABLE
       "AuditEvent",
       "ScoreCorrection",

@@ -701,7 +701,7 @@ export class PrismaCorrectionRepository implements CorrectionRepository {
     }
 
     return this.db.client.$transaction(async (transaction) => {
-      await transaction.$executeRaw`SELECT "id" FROM "FinalSubmission" WHERE "id" = ${correction.finalSubmissionId}::uuid FOR UPDATE`;
+      await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${correction.finalSubmissionId}::text, 0))`;
       const submission = await transaction.finalSubmission.findUnique({
         where: { id: correction.finalSubmissionId },
         include: { form: true },
