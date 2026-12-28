@@ -1,6 +1,27 @@
 .idea
 .vscode
 .agent
-build
-dist
-node_modules
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+build/
+dist/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Environment and local state
+.env
+.env.local
+.env.*.local
+*.log
+
+# Prisma
+packages/database/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
