@@ -77,6 +77,7 @@ Proposed operations:
 - export approved XLSX reports.
 
 Secretary may not save drafts, submit, correct, or read correction history in the baseline.
+This is the approved D-05 baseline. Secretary access to submitted and current effective results is permitted, but historical correction records and correction-history APIs remain unavailable to Secretaries. Access to a current EffectiveResult must not be interpreted as access to its correction history. A future change requires an explicit formal policy decision.
 
 ### Administrator result operations
 
@@ -146,8 +147,9 @@ The service should reject stale revisions or invalid criterion values. It should
 The request should carry:
 
 - form identity;
-- idempotency key;
-- optional submission revision/context;
+- idempotency key scoped to `(formId, idempotencyKey)`;
+- submitted revision;
+- scoring payload;
 - request/correlation ID.
 
 The response resolves to:
@@ -157,6 +159,30 @@ The response resolves to:
 - conflicting/stale rejection.
 
 The business state must not become Processing or Rejected in persisted Prisma lifecycle state.
+
+The server must process a final submission in this order:
+
+1. authenticate the request;
+2. authorize the Judge and verify form ownership and active assignment;
+3. acquire the form-level lock or equivalent serialization mechanism;
+4. reconcile the existing accepted submission and idempotency record scoped by `(formId, idempotencyKey)`;
+5. return the previously accepted result for a matching request fingerprint;
+6. return Conflict for key reuse with a different fingerprint;
+7. if an accepted submission exists under a different key, return Conflict;
+8. only if no accepted submission exists, validate form state, expected revision, pinned scoring configuration, completeness, criterion mapping, and approved score values;
+9. atomically persist the accepted final submission, immutable snapshots, idempotency record, and Completed transition.
+
+This reconciliation must occur before Completed-state rejection. Retries remain authorization- and ownership-checked, and concurrent/different-key requests cannot create a second accepted submission.
+
+The request fingerprint is a deterministic representation of semantically relevant request content, including the submitted revision and scoring payload. It is used to distinguish an exact retry from reuse of a key with changed content. This architecture does not prescribe a hashing algorithm.
+
+| Situation | Expected result |
+|---|---|
+| Same form + same key + same fingerprint | Return the previously accepted submission result |
+| Same form + same key + different fingerprint | Conflict |
+| Accepted submission + different key | Conflict |
+| No accepted submission + valid new request | Validate and process the submission |
+| Retry after response loss, with matching request identity | Return the previously accepted result |
 
 ### Correction
 
@@ -188,16 +214,19 @@ Lock or update the form row in a transaction:
 
 ### Final submission transaction
 
-1. lock form/submission state;
-2. verify ownership, state, and completeness;
-3. load the configuration version pinned to the form;
-4. resolve idempotency key;
-5. create or confirm final submission;
-6. create immutable criterion snapshots against the pinned configuration;
-7. set form Completed;
-8. seed/derive effective values;
-9. append final-submission audit event;
-10. commit atomically.
+1. authenticate and authorize the principal;
+2. verify Judge role, active assignment, and form ownership;
+3. lock the form/submission state;
+4. reconcile the existing accepted submission and idempotency record by `(formId, idempotencyKey)`;
+5. return the existing identical result or conflict before any Completed-state rejection;
+6. compare the deterministic request fingerprint derived from submitted revision and scoring payload;
+7. when no accepted submission exists, load and validate the form-pinned configuration, state, expected revision, completeness, criterion mapping, and approved values;
+8. create the immutable final submission and criterion snapshots;
+9. persist the idempotency key, fingerprint, and accepted-submission association;
+10. set form Completed;
+11. seed/derive effective values;
+12. append the required final-submission audit event;
+13. commit atomically.
 
 No partial snapshot or form completion may survive without the transaction.
 
@@ -217,13 +246,17 @@ No correction transaction may update `FinalSubmission`, `CriterionSnapshot`, or 
 
 ### Export transaction/read
 
-Use one consistent server read snapshot or transaction at the export boundary. It must not combine:
+Use one consistent database snapshot or transaction for the relevant competition, forms, submissions, corrections, effective results, and configuration references. Resolve each form through its own direct pinned ScoringConfiguration reference.
 
-- one correction version for one team;
-- another correction version for another team;
-- inconsistent scoring configuration references.
+The export must:
 
-The export audit event should record actor, competition/team scope, export outcome, and correlation ID. Historical export artifacts are not proposed until policy approval.
+- use the current effective result for each applicable FinalSubmission;
+- preserve the relationship between each effective result and the form-pinned configuration version;
+- never substitute the currently active configuration for a form's pinned version;
+- not assume all forms in a competition have the same configuration version;
+- not combine different effective-result or configuration states within the same export operation.
+
+Database snapshot consistency is the required export-transaction property. Historical export artifact reproducibility and long-term retention remain unresolved and are not invented. The required export audit event records actor, scope, outcome, and correlation ID.
 
 ## 7. Persistence Design
 
@@ -264,16 +297,29 @@ The versioning behavior is:
 
 This is the preferred architectural direction because it avoids silent remapping or validation changes for in-progress judging.
 
+### Final-submission idempotency persistence
+
+The future persistence model must retain enough information to enforce:
+
+- idempotency key uniqueness within `(formId, idempotencyKey)`;
+- the deterministic request fingerprint;
+- association with the accepted FinalSubmission;
+- the accepted/finalized submission result.
+
+The persistence model must preserve the form-level lock or equivalent serialization and the one-accepted-submission constraint. No actual Prisma schema or migration change is made by this document.
+
 ### Correction sequence and audit correlation
 
-Per-final-submission sequencing is recommended because the existing `ScoreCorrection` model is already scoped by `finalSubmissionId` and has a unique `[finalSubmissionId, sequence]` constraint. This provides:
+Correction sequence numbers are scoped per FinalSubmission:
 
-- submission-scoped uniqueness;
-- submission-row locking for deterministic concurrent correction;
-- deterministic effective-result replay;
-- direct audit/correlation context.
-
-Per-form sequencing has the same result under the current one-submission-per-form model, but would be a less direct fit and require the form/correction relationship to carry the scope. Neither scope is a stakeholder decision until the data model changes; per-submission is the documented technical recommendation.
+- each FinalSubmission has an independent sequence;
+- the first accepted correction has sequence `1`;
+- subsequent accepted corrections increment that submission's sequence;
+- a submission/effective-state lock and `[finalSubmissionId, sequence]` uniqueness serialize concurrent correction requests;
+- sequence assignment is deterministic within the submission;
+- records remain append-only;
+- the original submission and snapshots remain immutable;
+- EffectiveResult is the derived/current projection, not replacement correction history.
 
 An accepted correction is an immutable append-only record. It is not a lifecycle state. Invalid requests are command outcomes. Effective values are derived projections.
 
@@ -283,9 +329,16 @@ An accepted correction is an immutable append-only record. It is not a lifecycle
 
 - current draft values and revision belong to the current acknowledged draft state;
 - optional historical draft audit records must not be inferred from the absence of revision-history entities;
-- existing requirements identify draft creation/update audit as required "where required" for operational traceability;
-- final submission, rejected completed-form mutation, correction, team-order change, sensitive session/account events, and exports require explicit audit evidence under the approved baseline;
-- routine draft values are not automatically a completed result or immutable score history.
+- draft creation is required auditing;
+- routine acknowledged draft value updates are policy-dependent;
+- final submission, rejected Completed-form mutation, correction, team-order change, ScoringConfiguration activation, sensitive account/session operations, export, and audit review are required auditing;
+- routine draft values are not automatically immutable score history or completed-result evidence.
+
+Legitimate idempotent replay is not a rejected mutation: with the same form, key, and fingerprint, the service returns the existing accepted result and must not create a rejected-attempt audit event.
+
+A conflicting mutation attempt must generate an auditable security/business event. This includes reuse of the same key with a different fingerprint, use of a different key after acceptance, or another prohibited mutation against a Completed form.
+
+The audit event for a rejected attempt must survive rollback of the rejected business operation. The safe boundary is a separate durable audit transaction or equivalent outbox transaction committed independently from the rejected business transaction: it does not belong inside a transaction that will be rolled back. The independently committed audit record must preserve append-only AuditEvent protections and must not be interpreted as D-09 retention policy.
 
 D-09 retention values and any audit artifact-retention policy remain unresolved and are not invented here.
 
@@ -322,7 +375,7 @@ These are risks to implement as controls, not findings that this architecture re
 
 - route audit must remain deny-by-default;
 - every service mutation must recheck resource scope and state;
-- correction sequence scope must be explicitly selected and applied consistently;
+- correction sequence scope is per FinalSubmission and must be serialized and unique within that submission;
 - export consistency must use one effective/configuration state;
 - D-01/D-02 fields must remain absent or unresolved until approved.
 
@@ -339,7 +392,7 @@ These are risks to implement as controls, not findings that this architecture re
 | other Judge submitted read | no | yes as authorized read | yes |
 | aggregate totals while judging | no | yes for submitted/effective baseline | yes |
 | correction | no | no | yes |
-| correction history | no | no baseline | yes |
+| correction history | no | no - approved D-05 denial | yes |
 | audit review | no | no baseline | yes |
 | XLSX export | no | yes | yes |
 
@@ -365,7 +418,7 @@ Audit review itself is controlled and, where practical, audited.
 |---|---|
 | simultaneous draft saves | form revision + atomic transaction |
 | simultaneous final submissions | form/submission uniqueness + idempotency |
-| stale submit after completed | state check and Completed lock |
+| stale submit after completed | reconcile accepted submission/key under form lock before Completed-state rejection; conflict or existing-result outcome |
 | response loss | reconciliation + same-key retry |
 | simultaneous corrections | submission/effective sequence serialization |
 | correction plus effective read | transaction/read at one version |
@@ -379,8 +432,7 @@ Audit review itself is controlled and, where practical, audited.
 
 - PostgreSQL is the authoritative consistency boundary.
 - form revision is incremented only on server-acknowledged draft updates.
-- correction sequence scope may be per final submission or per form, but one explicit scope must be selected before implementation.
-- idempotency-key contract may use a client-generated key stored with the final submission.
+- the idempotency-key contract may use a client-generated key stored with the final submission;
 - real-time status transport is optional and must not replace server reads.
 - export consistency can use a transaction or read model; historical export snapshots remain unapproved.
 - D-11 local storage is not part of server persistence and is only a client synchronization concern.
@@ -397,12 +449,12 @@ Audit review itself is controlled and, where practical, audited.
 - append-only correction/effective/audit records;
 - PostgreSQL integrity protections;
 - consistent export read design.
+The following basic capabilities may be planned independently: Competition CRUD, Team CRUD, official team-order storage, Judge assignment, and generic versioned ScoringConfiguration infrastructure. D-01 blocks exact criterion distribution/completeness only. D-02 blocks formula/total/precision/rounding implementation only. D-03 blocks final team-selection enforcement only.
 
 **Blocked by open decisions:**
 
 - exact criterion and formula implementation;
 - strict/free team workflow;
-- final Secretary correction-history exposure;
 - competition lifecycle/retention;
 - audit retention;
 - backup/recovery;

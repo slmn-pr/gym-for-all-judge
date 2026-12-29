@@ -147,7 +147,7 @@ The server creates or reconciles a form only for:
 - matching team;
 - allowed form state.
 
-When a form is created, it is pinned to the configuration version active at that time. The pin is the authoritative configuration reference for both the existing draft and final submission. It must be stored as a form/configuration relationship in future implementation.
+When a form is created, it holds a direct immutable reference to the exact ScoringConfiguration version active at that time. The direct foreign-key relationship is the conceptual persistence model. The pin is authoritative for both the existing draft and final submission, and activating a new version does not alter existing forms.
 
 If configuration version 2 is activated while a form pinned to version 1 remains in progress:
 
@@ -177,26 +177,28 @@ Draft values do not change the final submission until final acceptance.
 
 ### Submit final
 
-Before submission, the domain service verifies:
+In a serialized form-level transaction, the domain service executes this order:
 
-- active session/role/assignment;
-- form In Progress;
-- configuration version pinned to the form;
-- all required criteria have exactly one permitted value;
-- no completed form is being changed;
-- idempotency key is valid for the form;
-- no conflicting accepted submission exists.
+1. authenticate the request;
+2. authorize the Judge and verify form ownership and active assignment;
+3. acquire the form-level lock or equivalent serialization mechanism;
+4. reconcile an existing accepted submission and idempotency record by `(formId, idempotencyKey)`;
+5. for an exact retry, compare the deterministic request fingerprint derived from submitted revision and scoring payload and return the existing result;
+6. reject key reuse with a changed fingerprint;
+7. reject a different key after an accepted submission;
+8. only when no accepted submission exists, validate state, pinned configuration, expected revision, completeness, criterion mapping, and approved score values;
+9. atomically create immutable snapshots, create the FinalSubmission and idempotency record, and transition the form to Completed.
 
-On acceptance:
+The reconciliation step precedes a Completed-state rejection. Authorization and ownership remain mandatory on retries. No retry or concurrent request may create a second accepted final submission.
 
-- create immutable snapshots;
-- mark form Completed;
-- set immutable final-submission reference;
-- preserve submitted timestamp;
-- derive or seed effective values;
-- emit final/audit events.
+The request fingerprint is semantically based on the submitted revision and scoring payload. The architecture does not prescribe an arbitrary hashing algorithm.
 
-No formula or total may be calculated until D-02.
+| Situation | Domain outcome |
+|---|---|
+| Same form/key/fingerprint | Return accepted FinalSubmission |
+| Same form/key/different fingerprint | Conflict |
+| Accepted submission/different key | Conflict |
+| No accepted submission/valid request | Accept exactly once |
 
 ## 6. Concurrency and Retry
 
@@ -206,16 +208,18 @@ Form-level revision is the expected optimistic-concurrency mechanism. Each succe
 
 ### Final submission concurrency
 
-The form unique identity and submission unique constraints prevent duplicate accepted results. The idempotency key resolves repeated identical requests. Repeated conflicting requests do not update the completed result.
+The form lock, form/submission uniqueness, and `(formId, idempotencyKey)` idempotency reconciliation prevent duplicate accepted results. A repeated identical key and matching request fingerprint returns the accepted existing result even if the form is already Completed. Reuse with a changed fingerprint or use of a different key after acceptance is a Conflict and never overwrites or replaces the existing submission.
 
 ### Response loss
 
 After the client loses a response:
 
-- it must query/reconcile server form state;
+- it may retry by querying/reconciliation and submitting the same idempotency context;
+- the server re-applies authentication, authorization, ownership, and form locking;
 - it must not infer Completed or Failed solely from transport loss;
 - processing is not a business state;
-- it may retry only with the same idempotency context.
+- a different key may not create another accepted submission for a Completed form.
+- retry identity includes the same form, key, submitted revision, and scoring payload fingerprint.
 
 ## 7. Correction and Effective-Result Workflow
 
@@ -258,19 +262,25 @@ The effective read model starts from the snapshot and applies corrections in ser
 
 The Competition Secretary must not receive correction history under the approved D-05 baseline.
 
+### Export consistency
+
+One export operation reads a consistent database snapshot containing the relevant competition, teams, forms, submissions, corrections, effective results, and configuration references. It resolves every form through its own direct pinned ScoringConfiguration version and uses the current effective result for each applicable FinalSubmission.
+
+The export preserves the relationship between an effective result and the configuration version used by its form. It must not silently substitute the currently active configuration or assume that all forms in a competition use the same version.
+
+Snapshot consistency is an architectural requirement for one export operation. Historical export-artifact reproducibility and long-term retention are unresolved policy/design concerns and must not be inferred from snapshot consistency.
+
 ### Correction sequence scope
 
-The existing `ScoreCorrection` persistence model uses `finalSubmissionId` as the entity context and a unique `[finalSubmissionId, sequence]` constraint. This provides sufficient justification to recommend **per-final-submission** sequencing:
+Correction sequence numbers are scoped per FinalSubmission:
 
-- PostgreSQL uniqueness is naturally scoped to the submission;
-- the transaction can lock the submission and then allocate the next sequence;
-- concurrent corrections are serialized against the same immutable submitted result;
-- effective replay is deterministic for all criteria in that submission;
-- audit correlation can reference the submission, sequence, effective-result version, and correction record.
-
-A per-form scope would be equivalent for the current one-submission-per-form model, but it is less direct and would require form-to-correction locking instead of the existing submission context. The existing model already supports one immutable submission per form, so changing sequence scope is not necessary for this architecture.
-
-This recommendation is technical, not a stakeholder policy decision. If the data model later permits more than one final submission per form or correction entities for other result types, sequence scope must be reviewed.
+- each FinalSubmission has its own independent sequence;
+- the first accepted correction is sequence `1`;
+- subsequent accepted corrections increment within that FinalSubmission;
+- the correction transaction locks/serializes the submission and effective state before allocating the next sequence;
+- `[finalSubmissionId, sequence]` uniqueness and the submission/effective-state lock prevent duplicate sequence numbers under concurrency;
+- correction records remain append-only, and the original FinalSubmission and CriterionSnapshots remain immutable;
+- EffectiveResult is a derived/current projection and must not replace or alter correction history.
 
 ## 8. Audit and Sensitive Events
 
@@ -281,21 +291,28 @@ Audit boundaries are explicit:
 - `ScoringForm.revision` is the optimistic-concurrency counter;
 - optional draft revision history is not part of the baseline persistence model and must not be inferred from `AuditEvent`.
 
-Audit events should be created through one trusted audit application service for:
+The baseline audit policy is:
 
-- login success/failure;
-- logout and session replacement/revoke/expiration;
-- account activation/deactivation;
-- competition/team/assignment changes;
-- team order changes;
-- draft acknowledgement;
-- rejected completed-form mutation;
-- final submission;
-- correction;
-- export;
-- audit review.
+| Operation | Policy |
+|---|---|
+| Draft creation | Required |
+| Routine acknowledged draft value updates | Policy-dependent |
+| Final submission | Required |
+| Rejected mutation against a Completed form | Required |
+| Score correction | Required |
+| Team-order changes | Required |
+| ScoringConfiguration activation | Required |
+| Sensitive account/session operations | Required |
+| Export operations | Required |
+| Audit-log review/access | Required |
 
-The existing Security Requirements identify draft creation and updates as audit candidates "where required." Minimum audit evidence for this workflow should include final submission, rejected completed-form mutation, correction, team-order changes, configuration activation/assignment, and sensitive authorization/account/session events. Routine draft value changes are current draft state, not immutable score history; they may be separately audited if operational traceability is formally selected, but neither draft retention nor draft history retention should be invented as D-09 policy.
+Routine draft updates must not automatically imply indefinite immutable score-history retention. Optional draft revision/history retention is separate from AuditEvent. D-09 audit retention remains unresolved; no duration or artifact policy is invented.
+
+A legitimate idempotent replay is not a rejected mutation and must not emit a rejected-attempt audit event. It is resolved by returning the previously accepted FinalSubmission.
+
+A conflicting or prohibited mutation against a Completed form must be rejected and generate an immutable AuditEvent. This includes a changed fingerprint under the same key and an accepted submission under a different key. The rejected business transaction must not be relied upon to preserve an audit record written only inside that transaction if the transaction rolls back.
+
+The durable strategy is an independent audit transaction or equivalent outbox/append operation committed separately from the rollback of the rejected business operation. The AuditEvent remains append-only and protected; this policy does not establish D-09 retention.
 
 Audit events include actor, action, target, outcome, timestamp, competition/team context, old/new values where applicable, reason, and correlation ID. Credentials, raw tokens, and token hashes must never be audit payload fields.
 
@@ -377,6 +394,6 @@ These are not open decisions. No exception or delegation is approved.
 
 **Approved for architecture:** all stable aggregates, states, ownership boundaries, concurrency concepts, append-only history, and effective read model.
 
-**Approved with conditions:** implementation of final workflows depends on D-01/D-02/D-03 and affected operational decisions.
+**Approved with conditions:** final criterion enforcement depends on D-01, total/formula enforcement depends on D-02, and final team-selection enforcement depends on D-03. These decisions do not block Competition CRUD, Team CRUD, official team-order storage, Judge assignment, or generic configuration-versioning infrastructure.
 
 **Rejected:** invented scoring rules, invented competition lifecycle, authority beyond Administrator correction, and server-confirmed behavior inferred from local UI state.

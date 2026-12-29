@@ -22,7 +22,7 @@
 | AUTHZ-01 Server role permissions | deny-by-default roles and centralized policy | Existing; hardened | all routes require explicit public/role metadata |
 | AUTHZ-02 Judge cannot view another Judge | ownership and resource checks plus private read projections | Existing plus proposed | every new route must add resource checks |
 | AUTHZ-03 Judge cannot view totals/aggregates | separate Judge projections omit totals and aggregates | Existing/proposed | D-02 formula blocks total implementation |
-| AUTHZ-04 Secretary read-only | Secretary mutation/correction policies denied | Existing | preserve baseline |
+| AUTHZ-04 Secretary read-only and effective-result access | Secretary may read submitted/current effective results; denied draft/correction mutations and correction history | Existing; D-05 approved baseline | formal policy change required to grant correction-history access |
 | AUTHZ-05 Administrator-only correction | centralized role policy and correction guard | Existing; creation workflow proposed | D-04 remains approved baseline |
 | COMP-01 Administrator manages competition | Competition aggregate and Administrator operations | Architectural proposal | D-06 lifecycle/retention |
 | TEAM-01 Team required fields | existing Team model and fields | Existing | display-number scope unresolved |
@@ -34,11 +34,11 @@
 | SCORE-04 Draft distinct from Completed | existing form status/revision | Existing/proposed | no local state as server confirmation |
 | SCORE-05 Own draft update | resource ownership/revision/state proposal | Existing/proposed | D-11 local draft policy |
 | SCORE-06 Completed immutable to Judge | form lock and immutable submission | Existing/proposed | direct API/update endpoints must recheck |
-| SCORE-07 Idempotent final submission | final key/uniqueness transaction | Existing persistence; workflow proposed | key contract/response reconciliation |
+| SCORE-07 Idempotent final submission | `(formId, idempotencyKey)` scope, fingerprint reconciliation, and accepted-submission uniqueness | Existing persistence; workflow proposed | exact retry vs conflicting fingerprint/key behavior must be implemented |
 | SCORE-08 stale updates rejected | form revision and PostgreSQL concurrency protection | Existing/proposed | draft history policy not required |
 | SCORE-09 approved total formula | calculation boundary only | Blocked | D-02 |
 | CORR-01 mandatory correction reason | existing reason guard and persistence reason check | Existing/proposed | correction endpoint transaction required |
-| CORR-02 correction metadata | existing append-only model | Existing/proposed | effective sequence scope must be explicit |
+| CORR-02 correction metadata | existing append-only model | Existing/proposed | sequence is deterministic per FinalSubmission |
 | CORR-03 original traceable | immutable submission/snapshot | Existing | preserve |
 | CORR-04 effective propagation | effective projection plus Secretary/export design | Existing projection/proposal | D-02 totals |
 | SEC-01 sensitive audit events | existing AuditEvent and trusted audit boundary | Existing/proposed | D-09 retention |
@@ -111,7 +111,8 @@
 D-04 and D-05 are established requirements and are excluded from the open-decision register:
 
 - D-04: only Administrators may correct submitted scores.
-- D-05: Competition Secretaries cannot access correction history.
+- D-05: Competition Secretaries may view submitted and current effective results, but cannot access correction history or correction audit/history APIs.
+- This remains an approved baseline; any change requires an explicit formal policy decision.
 
 Any future exception or delegation requires a formal requirements change. These constraints do not depend on stakeholder open decisions.
 
@@ -121,6 +122,31 @@ Additional open decisions:
 - D-09 blocks audit retention/archival;
 - D-10 blocks backup/recovery and pending-submission recovery;
 - D-11 blocks an approved local draft/account-switching policy.
+
+## 5.2 Capability-Specific Implementation Gates
+
+Implementation readiness is evaluated per capability, not by one global gate:
+
+| Capability | Architectural status | Bounded implementation planning | Current blockers |
+|---|---|---|---|
+| Competition CRUD | Architecturally specified | Ready | D-06 affects lifecycle/retention only |
+| Team CRUD | Architecturally specified | Ready | D-06 may affect retention/deletion |
+| Official team-order storage | Architecturally specified | Ready | D-03 does not change stored order |
+| Judge assignment | Architecturally specified | Ready | D-07/D-08 may affect account/session activation policy |
+| Basic competition/team management infrastructure | Architecturally specified | Ready | affected operational policies remain separate |
+| Generic ScoringConfiguration versioning | Architecturally specified | Ready with bounded scope | D-01/D-02 do not permit hardcoded criterion distributions or formulas |
+| Final-submission idempotency contract | Architecturally specified | Ready for bounded implementation planning | implementation/test verification remains future |
+| Rejected Completed-form mutation audit | Architecturally specified | Ready for bounded implementation planning | D-09 audit retention remains unresolved |
+| Strict versus free team-selection enforcement | Not fully specified | Blocked | D-03 |
+| Exact criterion distribution/completeness | Not fully specified | Blocked | D-01 |
+| Final formula/totals/precision/rounding | Not fully specified | Blocked | D-02 |
+| Production session timeout behavior | Existing infrastructure; policy incomplete | Blocked for production activation | D-07 |
+| Distributed failed-login/account lockout | Proposed boundary; policy incomplete | Blocked for production activation | D-08 |
+| Audit retention | Boundary specified | Blocked for retention policy | D-09 |
+| Backup/disaster recovery | Boundary only | Blocked | D-10 |
+| Offline persistence/account switching | Boundary only | Blocked | D-11 |
+
+D-03 does not block Team CRUD, official team-order storage, competition management, or Judge assignment. D-01 does not block generic versioned configuration infrastructure. D-02 does not block generic scoring data structures that do not assume an unapproved formula.
 
 ## 6. Requirement Risk Review
 
@@ -166,11 +192,11 @@ Additional open decisions:
 - effective-result and export read boundaries.
 
 ### Approved with conditions
-
-- workflow implementation may proceed only after all decisions affecting the specific workflow are approved;
-- D-01/D-02/D-03 must be approved before final scoring/team workflow implementation;
-- D-07/D-08 must be approved before production authentication policy activation;
-- D-09/D-10/D-11 require operational policy approval;
+- Competition, team, team-order, Judge-assignment, and basic management capabilities may be planned independently of D-01/D-02/D-03.
+- D-01 blocks exact criterion and completeness rules, not generic configuration versioning.
+- D-02 blocks formula, total, precision, and rounding implementation, not generic score structures.
+- D-03 blocks only final team-selection enforcement policy.
+- D-07/D-08, D-09, D-10, and D-11 remain approval gates for their affected production behaviors.
 - D-04 and D-05 remain fixed baseline constraints unless changed through formal requirements.
 
 ### Rejected
@@ -186,14 +212,13 @@ Additional open decisions:
 
 ## 9. Final Recommendation
 
-Proceed to a narrowly bounded implementation phase only after stakeholder resolution of D-01, D-02, and D-03. In that implementation phase, implement the competition/team foundation and transactional scoring boundaries in the following order:
+Architecture documentation is approved, with capability-specific implementation gates recorded above.
 
-1. preserve existing authentication, role, and PostgreSQL protections;
-2. implement competition/team/assignment/official-order operations;
-3. implement the approved versioned scoring configuration;
-4. implement own-draft and final-submission transactions;
-5. implement effective-result and Administrator correction transactions;
-6. implement Secretary status/result reads and exports;
-7. execute live route, race, reconciliation, and PostgreSQL verification.
+Bounded implementation planning may proceed for:
 
-This document does not claim implementation or test verification. It records architecture approval and the conditions under which a future implementation may proceed.
+1. existing authentication, role, and PostgreSQL protections;
+2. Competition CRUD, Team CRUD, official team-order storage, and Judge assignment;
+3. generic ScoringConfiguration versioning without D-01/D-02 assumptions;
+4. architecture scaffolding that preserves the final-submission, correction, audit, and export boundaries.
+
+Actual implementation authorization for affected scoring and operational capabilities remains conditional on the applicable unresolved decisions and the user's/organization's implementation authorization process. This document does not claim runtime, integration, or database test verification.

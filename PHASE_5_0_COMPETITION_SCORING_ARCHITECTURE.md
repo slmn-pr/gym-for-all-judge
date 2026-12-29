@@ -152,7 +152,7 @@ A later edit must create a new version. D-01 and D-02 remain unresolved. A final
 
 #### Configuration pinning
 
-A ScoringForm must reference the specific ScoringConfiguration version used when the form is created. This preferred direction makes existing drafts independent of later Administrator activations.
+A ScoringForm must hold a direct immutable foreign-key reference to the exact ScoringConfiguration version assigned when the form is created. This makes existing drafts, submissions, and exports independent of later Administrator activations.
 
 - A new form is pinned to the configuration version active when the form is created.
 - Existing Not Started or In Progress forms remain pinned to their existing configuration version.
@@ -162,7 +162,8 @@ A ScoringForm must reference the specific ScoringConfiguration version used when
 - New forms use the newly active version.
 - Configuration activation does not silently migrate or reassign existing forms. Any reassignment policy would require a separate approved requirement.
 
-The existing Prisma schema is not yet updated to contain a direct form-to-configuration reference. This is a future implementation and schema-design prerequisite; this phase does not modify the schema.
+Historical submissions and corrections remain interpretable against the configuration version pinned to their form. Activating a new version never silently substitutes or overwrites that reference.
+The existing Prisma schema is not modified by this documentation phase.
 
 ### ScoringForm
 
@@ -182,6 +183,8 @@ Owns the accepted immutable result, configuration version, idempotency reference
 
 No ordinary operation may update or delete a final submission or snapshot.
 
+The future persistence model must retain the `(formId, idempotencyKey)` scope, request fingerprint, association to the accepted FinalSubmission, and unique constraint for the selected scope. It must be possible to distinguish exact retries from conflicting key reuse or a different key.
+
 ### ScoreCorrection
 
 Owns append-only correction records. A correction references the immutable submission and criterion and contains previous/new/effective-before/effective-after values, reason, actor, timestamp, and server sequence.
@@ -193,6 +196,27 @@ Composes immutable submissions and correction history. It has no authority to al
 ### Audit Append-Only Store
 
 Records sensitive actors, actions, targets, outcomes, request/correlation IDs, relevant old/new values, and reasons. Audit access is Administrator-only in the baseline; access itself should be audited where practical.
+
+A legitimate replay with the same form, key, and fingerprint returns the existing accepted result and is not audited as a rejected mutation.
+
+Changed-payload key reuse, use of a different key after accepted submission, or another prohibited mutation against a Completed form is a conflicting attempt and must generate a durable rejected-attempt AuditEvent. The audit must be committed in a separate durable audit transaction or equivalent outbox operation, independently of the rollback of the rejected business transaction. An AuditEvent written only inside a transaction that later rolls back is not considered durable evidence.
+
+The baseline audit policy is:
+
+| Operation | Audit policy |
+|---|---|
+| Draft creation | Required |
+| Routine acknowledged draft value updates | Policy-dependent |
+| Final submission | Required |
+| Rejected mutation attempt against a Completed form | Required |
+| Score correction | Required |
+| Team-order changes | Required |
+| ScoringConfiguration activation | Required |
+| Sensitive account/session operations | Required |
+| Export operations | Required |
+| Audit-log review/access | Required |
+
+AuditEvent is an immutable evidence record, not the source of truth for current draft values. Current draft values and revision state remain in ScoringForm and DraftCriterionValue persistence. Optional draft revision/history retention is separate. Routine draft updates do not imply indefinite immutable score-history retention. D-09 audit retention remains unresolved.
 
 ## 5. Architecture Workflow
 
@@ -258,18 +282,19 @@ The server, not the UI submit click, establishes `Completed`.
 
 In one database transaction:
 
-1. authenticate and authorize the principal;
-2. validate Judge role and active assignment;
-3. verify the form is In Progress and still owned by the principal;
-4. verify the configuration version pinned to the form;
-5. require exactly one valid value for every required criterion;
-6. validate the idempotency key;
-7. if an accepted submission already exists for the key/form, return the existing accepted result;
-8. if a conflicting submission or key is present, reject it without overwriting;
-9. create immutable final submission and criterion snapshots;
-10. set the form to Completed and lock further Judge mutation;
-11. seed or derive the current effective projection;
-12. create the final-submission audit event.
+1. authenticate the request;
+2. authorize the Judge and verify form ownership and active assignment;
+3. acquire the form-level lock or equivalent serialization mechanism;
+4. reconcile any existing accepted submission and idempotency record scoped by `(formId, idempotencyKey)`;
+5. if the key and deterministic request fingerprint both match, return the existing accepted result;
+6. if the key is reused with a different fingerprint, return Conflict;
+7. if an accepted submission exists under a different key, return Conflict;
+8. only with no accepted submission, validate the form state, expected revision, pinned configuration, completeness, criterion mapping, and permitted score values;
+9. persist the final submission, immutable criterion snapshots, idempotency record, fingerprint, submission association, and Completed state transition atomically.
+
+Idempotency reconciliation occurs before a retry can be rejected merely because the form state is already Completed. Authorization and ownership checks still apply to every retry. The lock and one-submission-per-form/unique-idempotency constraints prevent a second accepted result under concurrent requests or a different key.
+
+The request fingerprint deterministically represents semantically relevant request content, including submitted revision and scoring payload. It distinguishes an exact retry from key reuse with changed content; this design does not prescribe a hashing algorithm.
 
 No judge total is exposed or calculated until D-02 is approved. The existing form state and snapshot structures may complete without that formula.
 
@@ -280,8 +305,9 @@ API processing and failed responses are technical outcomes only. They must not b
 After a response loss or network retry:
 
 - the client uses the server reconciliation endpoint or form state read;
-- identical idempotency requests resolve to the existing submission;
-- stale/conflicting requests are rejected, not duplicated;
+- the server authenticates and authorizes the retry, then reconciles it under the form lock;
+- identical idempotency requests resolve to the existing accepted submission;
+- a different key or conflicting accepted submission is rejected as a conflict, not duplicated;
 - the client may display Completed only after a server response or reconciled server state.
 
 ### 5.6 Corrections
@@ -322,7 +348,9 @@ Correction command outcomes, immutable correction records, and effective-result 
 
 - invalid or unauthorized correction requests are rejected as command outcomes;
 - accepted corrections create append-only immutable `ScoreCorrection` records;
-- subsequent corrections create subsequent records;
+- each FinalSubmission has its own correction sequence; the first accepted correction is sequence `1` and later accepted corrections increment within that submission;
+- sequence assignment is serialized under the submission/effective-state lock to prevent duplicate sequences;
+- the original FinalSubmission and CriterionSnapshots remain immutable;
 - `EffectiveResult` is a derived projection of the original snapshot and accepted corrections.
 
 ### 5.7 Effective results
@@ -340,19 +368,23 @@ No approved formula should be embedded before D-02.
 
 ### 5.8 Export
 
-Secretary and Administrator export operations use one authoritative effective-result/configuration state and official team order.
+Secretary and Administrator export operations use one consistent database snapshot for a single export operation. The snapshot must include the relevant competition, teams, forms, submissions, corrections, effective results, and form configuration references.
 
 At minimum:
 
 - entire competition;
 - specific team;
 - by Judge;
-- use current effective values;
+- resolve each form using its own pinned ScoringConfiguration version;
+- use the current effective result for each applicable FinalSubmission;
+- preserve the relationship between each result and the configuration version used by its form;
+- never replace a pinned configuration with the currently active configuration;
+- not assume that all forms in a competition use the same configuration version;
 - sort teams by official performance order;
 - include only the current user's authorized projection;
 - create a correlation-traceable export audit event.
 
-Historical export reproducibility remains unresolved. A normal export read may reflect later corrections but must not rewrite a previous export or historical submission.
+Database snapshot consistency is required within one export operation. Historical export artifact reproducibility and long-term retention are separate unresolved policy/design concerns; this architecture does not invent artifact retention or replay.
 
 ## 6. Security Integration
 
@@ -450,12 +482,14 @@ Corrective writes must serialize on the final submission or effective-state sequ
 - existing PostgreSQL integrity protections.
 
 ### Approved with conditions
-
-- implementation may proceed only after applicable open decisions are approved;
-- D-07/D-08 require production configuration;
-- D-10 requires backup and recovery policy;
-- D-11 requires approved network/offline behavior;
-- D-04 and D-05 remain unchangeable baseline constraints without formal requirements changes.
+- Capability-specific bounded planning may proceed independently where no unresolved decision affects that capability:
+  - Competition CRUD, Team CRUD, official team-order storage, Judge assignment, and basic management infrastructure do not depend on D-01, D-02, or D-03.
+  - Generic versioned ScoringConfiguration infrastructure may proceed without hardcoding D-01 criterion distribution or D-02 formulas.
+- D-03 blocks only the final strict-sequential versus free-selection team policy.
+- D-01 blocks exact criterion-distribution and completeness rules, not generic configuration versioning.
+- D-02 blocks final formulas, totals, precision, and rounding, not generic score data structures.
+- D-06, D-07, D-08, D-09, D-10, and D-11 remain unresolved where they affect the relevant capability.
+- D-04 and D-05 remain fixed approved baseline constraints.
 
 ### Rejected
 
@@ -469,4 +503,4 @@ Corrective writes must serialize on the final submission or effective-state sequ
 - silent correction overwrite;
 - ordinary database/API mutation of immutable submissions or audit records.
 
-**Final recommendation:** The next implementation phase may proceed with infrastructure and transactional workflow scaffolding only after D-01/D-02/D-03 are resolved for the affected surfaces, while preserving the unresolved D-07/D-08 operational decisions. This phase makes no implementation or test-verification claim.
+**Final recommendation:** Architecture documentation is approved. Competition, team, team-order, Judge-assignment, and generic configuration-versioning infrastructure may be bounded for implementation planning without resolving D-01/D-02/D-03. Final scoring formulas, exact criterion completeness, and team-selection enforcement remain blocked by their respective decisions. Actual implementation authorization is separate and is not granted by this documentation pass.
