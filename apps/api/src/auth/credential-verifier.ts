@@ -56,11 +56,12 @@ export class EnvironmentCredentialVerifier extends CredentialVerifier {
   }
 
   async verify(accountId: string, password: string): Promise<boolean> {
-    if (!this.credentialsJson) {
+    const credentialsJson = process.env.AUTH_CREDENTIALS ?? this.credentialsJson;
+    if (!credentialsJson) {
       return false;
     }
     try {
-      const credentials = JSON.parse(this.credentialsJson) as Record<string, unknown>;
+      const credentials = JSON.parse(credentialsJson) as Record<string, unknown>;
       const encoded = credentials[accountId];
       if (typeof encoded !== "string") {
         await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");

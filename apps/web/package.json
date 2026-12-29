@@ -11,8 +11,9 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@repo/ui": "workspace:*",
     "@repo/contracts": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "lucide-react": "^1.96.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
