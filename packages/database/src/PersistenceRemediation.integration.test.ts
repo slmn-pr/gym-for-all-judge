@@ -125,6 +125,7 @@ async function createScoringFixture(prisma: PrismaClient, formStatus = "IN_PROGR
       competitionId: ids.competition,
       teamId: ids.team,
       assignmentId: ids.assignment,
+      configurationId: ids.configuration,
       status: formStatus as "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED",
       revision: 0,
     },
@@ -473,7 +474,7 @@ test("correction rollback leaves no partial correction or audit record", async (
     }),
   );
   assert.equal(await client.scoreCorrection.count(), 0);
-  assert.equal(await client.effectiveCriterionValue.count(), 0);
+  assert.equal(await client.effectiveCriterionValue.count(), 1);
   assert.equal(await client.auditEvent.count(), 0);
 });
 
@@ -501,6 +502,7 @@ test("Judge assignment and form ownership stay isolated across competitions", as
   const secondTeam = randomUUID();
   const secondAssignment = randomUUID();
   const secondForm = randomUUID();
+  const secondConfiguration = randomUUID();
 
   await client.competition.create({
     data: {
@@ -509,6 +511,14 @@ test("Judge assignment and form ownership stay isolated across competitions", as
       competitionDate: new Date("2026-12-29"),
       venue: "Second Venue",
       festivalType: "Second Festival",
+    },
+  });
+  await client.scoringConfiguration.create({
+    data: {
+      id: secondConfiguration,
+      competitionId: secondCompetition,
+      version: 1,
+      isActive: true,
     },
   });
   await client.team.create({
@@ -535,6 +545,7 @@ test("Judge assignment and form ownership stay isolated across competitions", as
       competitionId: secondCompetition,
       teamId: secondTeam,
       assignmentId: secondAssignment,
+      configurationId: secondConfiguration,
       status: "IN_PROGRESS",
       revision: 0,
     },

@@ -117,6 +117,7 @@ async function createFixture(client: PrismaClient) {
       competitionId: ids.competition,
       teamId: ids.team,
       assignmentId: ids.assignment,
+      configurationId: ids.configuration,
       status: "IN_PROGRESS",
       revision: 0,
     },

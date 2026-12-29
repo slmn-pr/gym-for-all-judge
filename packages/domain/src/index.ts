@@ -95,6 +95,7 @@ export interface ScoringForm {
   competitionId: string;
   teamId: string;
   assignmentId: string;
+  configurationId: string;
   status: ScoringFormStatus;
   revision: number;
   acknowledgedAt?: Date;
@@ -114,6 +115,7 @@ export interface FinalSubmission {
   formId: string;
   configurationId: string;
   idempotencyKey: string;
+  requestFingerprint?: string;
   submittedAt: Date;
   isImmutable: true;
 }
@@ -188,6 +190,11 @@ export interface TeamRepository {
   findById(id: string): Promise<Team | null>;
   listByCompetition(competitionId: string): Promise<Team[]>;
   save(team: Omit<Team, "id"> & { id?: string }): Promise<Team>;
+}
+
+export interface TeamOrderEntry {
+  teamId: string;
+  performanceOrder: number;
 }
 
 export interface JudgeAssignmentRepository {

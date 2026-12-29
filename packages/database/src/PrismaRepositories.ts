@@ -425,6 +425,7 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
           competitionId: form.competitionId,
           teamId: form.teamId,
           assignmentId: form.assignmentId,
+          configurationId: form.configurationId,
           status: form.status,
           revision: form.revision,
           acknowledgedAt: form.acknowledgedAt ?? undefined,
@@ -448,6 +449,7 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
           competitionId: form.competitionId,
           teamId: form.teamId,
           assignmentId: form.assignmentId,
+          configurationId: form.configurationId,
           status: form.status,
           revision: form.revision,
           acknowledgedAt: form.acknowledgedAt ?? undefined,
@@ -462,6 +464,7 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
         competitionId: form.competitionId,
         teamId: form.teamId,
         assignmentId: form.assignmentId,
+        configurationId: form.configurationId,
         status: form.status,
         revision: form.revision,
         acknowledgedAt: form.acknowledgedAt,
@@ -481,9 +484,29 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
     values: Omit<DraftCriterionValue, "id" | "revision" | "acknowledgedAt" | "formId">[],
   ): Promise<ScoringForm> {
     return this.db.client.$transaction(async (transaction) => {
+      await transaction.$executeRaw`SELECT "id" FROM "ScoringForm" WHERE "id" = ${formId}::uuid FOR UPDATE`;
       const form = await transaction.scoringForm.findUnique({ where: { id: formId } });
       if (!form || form.status === "COMPLETED") {
         throw new Error("Stale or invalid scoring form revision");
+      }
+      const validCriteria = await transaction.scoringCriterion.findMany({
+        where: {
+          configurationId: form.configurationId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      const validIds = new Set(validCriteria.map((criterion) => criterion.id));
+      const uniqueIds = new Set<string>();
+      for (const value of values) {
+        if (
+          uniqueIds.has(value.criterionId) ||
+          !validIds.has(value.criterionId) ||
+          ![0, 0.2, 0.4, 0.6, 0.8, 1].includes(value.value)
+        ) {
+          throw new Error("Invalid criterion draft value");
+        }
+        uniqueIds.add(value.criterionId);
       }
       const revisionUpdate = await transaction.scoringForm.updateMany({
         where: {
@@ -526,6 +549,7 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
         competitionId: saved.competitionId,
         teamId: saved.teamId,
         assignmentId: saved.assignmentId,
+        configurationId: saved.configurationId,
         status: saved.status,
         revision: saved.revision,
         acknowledgedAt: saved.acknowledgedAt ?? undefined,
@@ -545,6 +569,7 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
           formId: submission.formId,
           configurationId: submission.configurationId,
           idempotencyKey: submission.idempotencyKey,
+          requestFingerprint: submission.requestFingerprint,
           submittedAt: submission.submittedAt,
           isImmutable: true,
         }
@@ -564,6 +589,7 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
           formId: submission.formId,
           configurationId: submission.configurationId,
           idempotencyKey: submission.idempotencyKey,
+          requestFingerprint: submission.requestFingerprint,
           submittedAt: submission.submittedAt,
           isImmutable: true,
         }
@@ -612,11 +638,18 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
         if (existing.idempotencyKey !== submission.idempotencyKey) {
           throw new Error("Conflicting idempotency key for submitted form");
         }
+        if (
+          existing.requestFingerprint !==
+          (submission.requestFingerprint ?? "legacy:no-fingerprint")
+        ) {
+          throw new Error("Conflicting request fingerprint for idempotency key");
+        }
         return {
           id: existing.id,
           formId: existing.formId,
           configurationId: existing.configurationId,
           idempotencyKey: existing.idempotencyKey,
+          requestFingerprint: existing.requestFingerprint,
           submittedAt: existing.submittedAt,
           isImmutable: true,
         };
@@ -626,17 +659,15 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
       }
 
       const configuration = await transaction.scoringConfiguration.findUnique({
-        where: { id: submission.configurationId },
+        where: { id: form.configurationId },
       });
       if (
         !configuration ||
+        submission.configurationId !== form.configurationId ||
         (configuration.competitionId !== null &&
           configuration.competitionId !== form.competitionId)
       ) {
         throw new Error("Scoring configuration is invalid for the form");
-      }
-      if (configuration.isActive !== true) {
-        throw new Error("Scoring configuration is not active");
       }
 
       const requiredCriteria = await transaction.scoringCriterion.findMany({
@@ -682,6 +713,7 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
           formId: submission.formId,
           configurationId: submission.configurationId,
           idempotencyKey: submission.idempotencyKey,
+          requestFingerprint: submission.requestFingerprint ?? "legacy:no-fingerprint",
         },
       });
       await transaction.criterionSnapshot.createMany({
@@ -695,6 +727,15 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
           displayOrderSnapshot: snapshot.displayOrderSnapshot,
           requiredSnapshot: snapshot.requiredSnapshot,
           submittedValue: snapshot.submittedValue,
+        })),
+      });
+      await transaction.effectiveCriterionValue.createMany({
+        data: snapshots.map((snapshot) => ({
+          finalSubmissionId: saved.id,
+          criterionId: snapshot.criterionId,
+          effectiveResultVersion: 0,
+          value: snapshot.submittedValue,
+          isCurrent: true,
         })),
       });
       const completed = await transaction.scoringForm.updateMany({
@@ -713,6 +754,7 @@ export class PrismaSubmissionRepository implements SubmissionRepository {
         formId: saved.formId,
         configurationId: saved.configurationId,
         idempotencyKey: saved.idempotencyKey,
+        requestFingerprint: saved.requestFingerprint,
         submittedAt: saved.submittedAt,
         isImmutable: true,
       };

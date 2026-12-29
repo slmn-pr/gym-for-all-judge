@@ -130,6 +130,7 @@ model ScoringConfiguration {
   competition   Competition?       @relation(fields: [competitionId], references: [id], onDelete: Restrict)
   sections      ScoringSection[]
   criteria      ScoringCriterion[]
+  forms         ScoringForm[]      @relation("PinnedScoringConfiguration")
   submissions   FinalSubmission[]
 
   @@unique([competitionId, version])
@@ -177,6 +178,7 @@ model ScoringForm {
   competitionId   String                @db.Uuid
   teamId          String                @db.Uuid
   assignmentId    String                @db.Uuid
+  configurationId String                @db.Uuid
   status          ScoringFormStatus     @default(NOT_STARTED)
   revision        Int                   @default(0)
   createdAt       DateTime              @default(now())
@@ -185,6 +187,7 @@ model ScoringForm {
   competition     Competition           @relation(fields: [competitionId], references: [id], onDelete: Restrict)
   team            Team                  @relation(fields: [teamId], references: [id], onDelete: Restrict)
   assignment      JudgeAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  configuration   ScoringConfiguration   @relation("PinnedScoringConfiguration", fields: [configurationId], references: [id], onDelete: Restrict)
   draftValues     DraftCriterionValue[]
   finalSubmission FinalSubmission?
 
@@ -212,6 +215,7 @@ model FinalSubmission {
   formId          String                    @unique @db.Uuid
   configurationId String                    @db.Uuid
   idempotencyKey  String
+  requestFingerprint String                 @default("legacy:no-fingerprint")
   submittedAt     DateTime                  @default(now())
   isImmutable     Boolean                   @default(true)
   form            ScoringForm               @relation(fields: [formId], references: [id], onDelete: Restrict)

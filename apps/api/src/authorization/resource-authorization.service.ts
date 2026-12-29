@@ -129,6 +129,47 @@ export class ResourceAuthorizationService {
     }
   }
 
+  async requireOwnFinalSubmission(
+    principal: AuthPrincipal,
+    formId: string,
+    expectedRevision: number,
+  ): Promise<void> {
+    this.requireRole(principal, "FINALIZE_OWN_FORM");
+    const form = await this.repositories.scoringForms.findById(formId);
+    if (!form || form.status === "COMPLETED" || form.revision !== expectedRevision) {
+      throw new ForbiddenException("Forbidden");
+    }
+    const assignment = await this.repositories.judgeAssignments.findById(form.assignmentId);
+    if (
+      !assignment ||
+      assignment.status !== "ACTIVE" ||
+      assignment.judgeId !== principal.userId ||
+      assignment.competitionId !== form.competitionId
+    ) {
+      throw new ForbiddenException("Forbidden");
+    }
+  }
+
+  async requireOwnSubmissionAccess(
+    principal: AuthPrincipal,
+    formId: string,
+  ): Promise<void> {
+    this.requireRole(principal, "FINALIZE_OWN_FORM");
+    const form = await this.repositories.scoringForms.findById(formId);
+    if (!form) {
+      throw new ForbiddenException("Forbidden");
+    }
+    const assignment = await this.repositories.judgeAssignments.findById(form.assignmentId);
+    if (
+      !assignment ||
+      assignment.status !== "ACTIVE" ||
+      assignment.judgeId !== principal.userId ||
+      assignment.competitionId !== form.competitionId
+    ) {
+      throw new ForbiddenException("Forbidden");
+    }
+  }
+
   async requireSubmittedResultRead(
     principal: AuthPrincipal,
     competitionId: string,

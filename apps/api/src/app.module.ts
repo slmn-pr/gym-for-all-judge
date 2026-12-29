@@ -5,6 +5,7 @@ import { validateEnvironment } from "./environment";
 import { DatabaseModule } from "./database/database.module";
 import { AuthModule } from "./auth/auth.module";
 import { AuthorizationModule } from "./authorization/authorization.module";
+import { WorkflowModule } from "./workflows/workflow.module";
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { AuthorizationModule } from "./authorization/authorization.module";
     DatabaseModule,
     AuthModule,
     AuthorizationModule,
+    WorkflowModule,
   ],
 })
 export class AppModule {}
