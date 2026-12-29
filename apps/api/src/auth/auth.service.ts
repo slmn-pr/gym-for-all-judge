@@ -8,6 +8,7 @@ import { FailedLoginProtection } from "./failed-login-protection";
 import { SESSION_COOKIE_NAME } from "./session-cookie";
 import type { AuthPrincipal } from "./auth-principal";
 import type { SessionPolicy } from "./session-policy";
+import { readSessionCookie } from "./session-cookie";
 
 export interface LoginResult {
   principal: AuthPrincipal;
@@ -58,10 +59,16 @@ export class AuthenticationService {
     const priorSession = await this.repositories.sessions.findActiveByUser(user.id);
     const sessionToken = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(sessionToken).digest("hex");
-    const session = await this.repositories.sessions.replaceActiveSession(user.id, {
-      tokenHash,
-      status: "ACTIVE",
-    });
+    let session: Session;
+    try {
+      session = await this.repositories.sessions.replaceActiveSession(user.id, {
+        tokenHash,
+        status: "ACTIVE",
+      });
+    } catch {
+      await this.audit("AUTH_LOGIN_FAILURE", "FAILURE", user.id, user.id, correlationId, "Session creation failed");
+      throw new UnauthorizedException("Authentication failed");
+    }
 
     await this.audit("AUTH_LOGIN_SUCCESS", "SUCCESS", user.id, user.id, correlationId);
     await this.audit("SESSION_CREATED", "SUCCESS", user.id, session.id, correlationId);
@@ -100,15 +107,8 @@ export class AuthenticationService {
   }
 
   async validateRequest(request: Request, correlationId: string): Promise<AuthPrincipal> {
-    const cookieHeader = request.headers.cookie;
-    const match = cookieHeader?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`));
-    if (!match) {
-      throw new UnauthorizedException("Authentication required");
-    }
-    let rawToken: string;
-    try {
-      rawToken = decodeURIComponent(match.slice(match.indexOf("=") + 1));
-    } catch {
+    const rawToken = readSessionCookie(request);
+    if (!rawToken) {
       throw new UnauthorizedException("Authentication required");
     }
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
@@ -120,26 +120,32 @@ export class AuthenticationService {
 
     const user = await this.repositories.users.findById(session.userId);
     if (!user || user.accountStatus !== "ACTIVE") {
-      await this.invalidateSession(session, "REVOKED", "Account inactive");
+      await this.repositories.sessions.invalidateIfActive(
+        session.id,
+        "REVOKED",
+        "Account inactive",
+        new Date(),
+      );
       await this.audit("AUTH_SESSION_REJECTED", "FAILURE", user?.id, session.id, correlationId, "Account inactive");
       throw new UnauthorizedException("Authentication required");
     }
 
     if (this.isExpired(session)) {
-      await this.invalidateSession(session, "EXPIRED", "Configured session lifetime exceeded");
+      await this.repositories.sessions.invalidateIfActive(
+        session.id,
+        "EXPIRED",
+        "Configured session lifetime exceeded",
+        new Date(),
+      );
       await this.audit("SESSION_EXPIRED", "SUCCESS", user.id, session.id, correlationId);
       throw new UnauthorizedException("Authentication required");
     }
 
-    await this.repositories.sessions.save({
-      id: session.id,
-      userId: session.userId,
-      tokenHash: session.tokenHash,
-      status: "ACTIVE",
-      lastActivityAt: new Date(),
-      invalidationAt: undefined,
-      invalidationReason: undefined,
-    });
+    const touched = await this.repositories.sessions.touchIfActive(session.id, new Date());
+    if (!touched) {
+      await this.audit("AUTH_SESSION_REJECTED", "FAILURE", user.id, session.id, correlationId, "Session invalidated concurrently");
+      throw new UnauthorizedException("Authentication required");
+    }
 
     return {
       userId: user.id,
@@ -151,10 +157,12 @@ export class AuthenticationService {
   }
 
   async logout(principal: AuthPrincipal, correlationId: string): Promise<void> {
-    const session = await this.repositories.sessions.findById(principal.sessionId);
-    if (session?.status === "ACTIVE") {
-      await this.invalidateSession(session, "LOGGED_OUT", "Explicit logout");
-    }
+    await this.repositories.sessions.invalidateIfActive(
+      principal.sessionId,
+      "LOGGED_OUT",
+      "Explicit logout",
+      new Date(),
+    );
     await this.audit("AUTH_LOGOUT", "SUCCESS", principal.userId, principal.sessionId, correlationId);
   }
 
@@ -171,22 +179,6 @@ export class AuthenticationService {
       }
     }
     return false;
-  }
-
-  private async invalidateSession(
-    session: Session,
-    status: "REVOKED" | "LOGGED_OUT" | "EXPIRED",
-    reason: string,
-  ): Promise<void> {
-    await this.repositories.sessions.save({
-      id: session.id,
-      userId: session.userId,
-      tokenHash: session.tokenHash,
-      status,
-      lastActivityAt: session.lastActivityAt,
-      invalidationAt: new Date(),
-      invalidationReason: reason,
-    });
   }
 
   private async audit(

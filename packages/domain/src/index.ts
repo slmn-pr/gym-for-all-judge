@@ -201,6 +201,16 @@ export interface SessionRepository {
   findById(id: string): Promise<Session | null>;
   findByTokenHash(tokenHash: string): Promise<Session | null>;
   findActiveByUser(userId: string): Promise<Session | null>;
+  touchIfActive(
+    id: string,
+    lastActivityAt: Date,
+  ): Promise<boolean>;
+  invalidateIfActive(
+    id: string,
+    status: "REVOKED" | "LOGGED_OUT" | "EXPIRED",
+    reason: string,
+    invalidatedAt: Date,
+  ): Promise<boolean>;
   save(session: Omit<Session, "id" | "createdAt" | "lastActivityAt"> & {
     id?: string;
     createdAt?: Date;

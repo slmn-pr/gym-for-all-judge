@@ -477,6 +477,95 @@ test("correction rollback leaves no partial correction or audit record", async (
   assert.equal(await client.auditEvent.count(), 0);
 });
 
+test("Judge assignment and form ownership stay isolated across competitions", async () => {
+  assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
+  await resetPersistenceData(client);
+  const ids = await createScoringFixture(client);
+  const secondJudge = randomUUID();
+  await client.user.create({
+    data: {
+      id: secondJudge,
+      displayName: "Other Judge",
+      role: "JUDGE",
+    },
+  });
+  const secondJudgeAssignment = randomUUID();
+  await client.judgeAssignment.create({
+    data: {
+      id: secondJudgeAssignment,
+      competitionId: ids.competition,
+      judgeId: secondJudge,
+    },
+  });
+  const secondCompetition = randomUUID();
+  const secondTeam = randomUUID();
+  const secondAssignment = randomUUID();
+  const secondForm = randomUUID();
+
+  await client.competition.create({
+    data: {
+      id: secondCompetition,
+      name: "Second Competition",
+      competitionDate: new Date("2026-12-29"),
+      venue: "Second Venue",
+      festivalType: "Second Festival",
+    },
+  });
+  await client.team.create({
+    data: {
+      id: secondTeam,
+      competitionId: secondCompetition,
+      name: "Second Team",
+      teamNumber: "T2",
+      coachName: "Second Coach",
+      performanceTheme: "Second Theme",
+      performanceOrder: 1,
+    },
+  });
+  await client.judgeAssignment.create({
+    data: {
+      id: secondAssignment,
+      competitionId: secondCompetition,
+      judgeId: ids.judge,
+    },
+  });
+  await client.scoringForm.create({
+    data: {
+      id: secondForm,
+      competitionId: secondCompetition,
+      teamId: secondTeam,
+      assignmentId: secondAssignment,
+      status: "IN_PROGRESS",
+      revision: 0,
+    },
+  });
+
+  const crossCompetitionAssignment = await client.judgeAssignment.findUnique({
+    where: { competitionId_judgeId: {
+      competitionId: secondCompetition,
+      judgeId: ids.judge,
+    } },
+  });
+  assert.equal(crossCompetitionAssignment?.id, secondAssignment);
+
+  const form = await client.scoringForm.findUniqueOrThrow({ where: { id: ids.form } });
+  assert.notEqual(form.competitionId, secondCompetition);
+  assert.equal(form.assignmentId, ids.assignment);
+  assert.notEqual(form.assignmentId, secondJudgeAssignment);
+  assert.equal(
+    (await client.scoringForm.findUnique({
+      where: {
+        competitionId_teamId_assignmentId: {
+          competitionId: ids.competition,
+          teamId: secondTeam,
+          assignmentId: secondAssignment,
+        },
+      },
+    })),
+    null,
+  );
+});
+
 test("session lookup by token hash and logout invalidation", async () => {
   assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
   await resetPersistenceData(client);
@@ -532,5 +621,68 @@ test("concurrent session replacements leave exactly one active session", async (
   assert.equal(
     await client.session.count({ where: { userId, status: "REPLACED" } }),
     1,
+  );
+});
+
+test("conditional session invalidation cannot resurrect a replaced session", async () => {
+  assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
+  await resetPersistenceData(client);
+  const userId = randomUUID();
+  await client.user.create({
+    data: {
+      id: userId,
+      displayName: "Conditional Session Test",
+      role: "JUDGE",
+    },
+  });
+  const repository = new PrismaSessionRepository(new PrismaDatabase(client));
+  const original = await repository.replaceActiveSession(userId, {
+    tokenHash: `original-${randomUUID()}`,
+    status: "ACTIVE",
+  });
+  await repository.replaceActiveSession(userId, {
+    tokenHash: `replacement-${randomUUID()}`,
+    status: "ACTIVE",
+  });
+
+  assert.equal(
+    await repository.touchIfActive(original.id, new Date()),
+    false,
+  );
+  assert.equal(
+    await repository.invalidateIfActive(
+      original.id,
+      "LOGGED_OUT",
+      "Attempted logout after replacement",
+      new Date(),
+    ),
+    false,
+  );
+  assert.equal((await repository.findById(original.id))?.status, "REPLACED");
+});
+
+test("deactivated account cannot create a replacement session", async () => {
+  assert.ok(client, "DATABASE_URL is required for PostgreSQL integration tests");
+  await resetPersistenceData(client);
+  const userId = randomUUID();
+  await client.user.create({
+    data: {
+      id: userId,
+      displayName: "Deactivated Session Test",
+      role: "JUDGE",
+      accountStatus: "DEACTIVATED",
+    },
+  });
+  const repository = new PrismaSessionRepository(new PrismaDatabase(client));
+
+  await assert.rejects(
+    repository.replaceActiveSession(userId, {
+      tokenHash: `blocked-${randomUUID()}`,
+      status: "ACTIVE",
+    }),
+  );
+  assert.equal(
+    await client.session.count({ where: { userId, status: "ACTIVE" } }),
+    0,
   );
 });

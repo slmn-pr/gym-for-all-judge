@@ -10,6 +10,9 @@ export class CsrfOriginGuard implements CanActivate {
     }
     const origin = request.headers.origin;
     if (!origin) {
+      if (process.env.NODE_ENV === "production") {
+        throw new ForbiddenException("Cross-origin request rejected");
+      }
       return true;
     }
     const configuredOrigin = process.env.PUBLIC_API_ORIGIN;

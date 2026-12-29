@@ -301,6 +301,31 @@ export class PrismaSessionRepository implements SessionRepository {
       : null;
   }
 
+  async touchIfActive(id: string, lastActivityAt: Date): Promise<boolean> {
+    const result = await this.db.client.session.updateMany({
+      where: { id, status: "ACTIVE" },
+      data: { lastActivityAt },
+    });
+    return result.count === 1;
+  }
+
+  async invalidateIfActive(
+    id: string,
+    status: "REVOKED" | "LOGGED_OUT" | "EXPIRED",
+    reason: string,
+    invalidatedAt: Date,
+  ): Promise<boolean> {
+    const result = await this.db.client.session.updateMany({
+      where: { id, status: "ACTIVE" },
+      data: {
+        status,
+        invalidationAt: invalidatedAt,
+        invalidationReason: reason,
+      },
+    });
+    return result.count === 1;
+  }
+
   async save(
     session: Omit<Session, "id" | "createdAt" | "lastActivityAt"> & {
       id?: string;
@@ -350,6 +375,13 @@ export class PrismaSessionRepository implements SessionRepository {
   ): Promise<Session> {
     return this.db.client.$transaction(async (transaction) => {
       await transaction.$executeRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      const account = await transaction.user.findUnique({
+        where: { id: userId },
+        select: { accountStatus: true },
+      });
+      if (!account || account.accountStatus === "DEACTIVATED") {
+        throw new Error("Account inactive");
+      }
       await transaction.session.updateMany({
         where: { userId, status: "ACTIVE" },
         data: {

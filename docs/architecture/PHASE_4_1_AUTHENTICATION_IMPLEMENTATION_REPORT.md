@@ -90,6 +90,8 @@ Invalid, replaced, revoked, logged-out, expired, and account-inactive sessions r
 
 - `packages/domain/src/index.ts`
 - `packages/database/src/PrismaRepositories.ts`
+- Added conditional `touchIfActive` and `invalidateIfActive` repository operations so concurrent replacement cannot be overwritten by stale request activity or logout.
+- Added an active-account check inside the session replacement transaction.
 
 ### Configuration
 
@@ -141,7 +143,7 @@ The D-07 idle and absolute lifetime values are not set. `SESSION_IDLE_TIMEOUT_MS
 
 ### API unit tests
 
-Result: **4 suites passed, 7 tests passed**
+Result: **4 suites passed, 9 tests passed**
 
 Covered:
 
@@ -151,12 +153,14 @@ Covered:
 - valid login;
 - generic invalid credential failure;
 - revoked/invalid session rejection;
+- logout invalidation;
+- formerly active/replaced session rejection;
 - sensitive-data redaction;
 - client-supplied user, role, and Judge identity tampering.
 
 ### PostgreSQL integration tests
 
-Result: **16 tests passed, 0 failed**
+Result: **18 tests passed, 0 failed**
 
 Covered:
 
@@ -166,6 +170,8 @@ Covered:
 - exactly one active Session invariant;
 - session lookup by token hash;
 - invalidation/revoke behavior;
+- conditional invalidation cannot resurrect a replaced session;
+- deactivated accounts cannot create replacement sessions;
 - existing draft, submission, correction, audit, and operational guarantees.
 
 The session lookup test and concurrent replacement test were added to the existing PostgreSQL integration suite.
@@ -222,15 +228,16 @@ Actual results:
 - `pnpm db:generate`: passed; Prisma Client generated.
 - `pnpm --filter @repo/database db:validate`: passed.
 - `pnpm --filter @repo/database db:deploy`: passed; no pending migrations.
-- `pnpm --filter @repo/database test`: 16 passed, 0 failed.
-- `pnpm --filter @repo/api test -- --runInBand`: 7 passed, 0 failed.
+- `pnpm --filter @repo/database test`: 18 passed, 0 failed.
+- `pnpm --filter @repo/api test -- --runInBand`: 9 passed, 0 failed.
 - `pnpm --filter @repo/api typecheck`: passed.
 - `pnpm typecheck`: 10 tasks passed.
 - `pnpm --filter @repo/api lint`: passed.
 - `pnpm --filter @repo/database lint`: passed.
 - `pnpm lint`: passed across all workspace packages.
-- `pnpm test`: 16 database tests and 7 API tests passed.
+- `pnpm test`: 18 database tests and 9 API tests passed in workspace run (when environment is configured).
 - `pnpm build`: 6 tasks passed.
+- `pnpm format:check`: not clean; repository-wide formatting differences remain across 77 existing or touched files.
 
 ## 10. Remaining Risks and Limitations
 
@@ -242,6 +249,8 @@ Actual results:
 6. Cookie CSRF protection relies on Origin validation and Strict-SameSite; HTTPS termination and trusted proxy configuration must be operationally verified.
 7. The one-active-session invariant applies at the database level; distributed login ordering remains defined by database transactions.
 8. Audit append success may block login/session operations if the audit repository fails. This is fail-visible rather than silently losing authentication evidence.
+9. Conditional activity and invalidation operations prevent stale validation/logout operations from resurrecting or changing a concurrently replaced session.
+9. Conditional activity and invalidation operations prevent stale validation/logout operations from resurrecting or changing a concurrently replaced session.
 
 ## 11. Requirements Traceability
 

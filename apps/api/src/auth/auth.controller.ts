@@ -4,12 +4,16 @@ import { randomUUID } from "node:crypto";
 import { AuthenticationService } from "./auth.service";
 import { SessionGuard, AuthenticatedRequest } from "./session.guard";
 import { CsrfOriginGuard } from "./csrf.guard";
+import { Public } from "../authorization/public.decorator";
+import { Roles } from "../authorization/roles.decorator";
+import { RolesGuard } from "../authorization/role.guard";
 
 @Controller("auth")
 export class AuthController {
   constructor(private readonly authentication: AuthenticationService) {}
 
   @Post("login")
+  @Public()
   @UseGuards(CsrfOriginGuard)
   async login(
     @Body() body: Record<string, unknown>,
@@ -30,7 +34,8 @@ export class AuthController {
   }
 
   @Post("logout")
-  @UseGuards(CsrfOriginGuard, SessionGuard)
+  @Roles("JUDGE", "COMPETITION_SECRETARY", "ADMINISTRATOR")
+  @UseGuards(CsrfOriginGuard, SessionGuard, RolesGuard)
   async logout(
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
@@ -41,7 +46,8 @@ export class AuthController {
   }
 
   @Get("me")
-  @UseGuards(SessionGuard)
+  @Roles("JUDGE", "COMPETITION_SECRETARY", "ADMINISTRATOR")
+  @UseGuards(SessionGuard, RolesGuard)
   async me(@Req() request: AuthenticatedRequest) {
     return {
       userId: request.auth!.userId,

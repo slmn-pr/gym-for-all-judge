@@ -25,6 +25,8 @@ function createRepositories() {
   };
   const sessions = {
     findActiveByUser: async () => null,
+    touchIfActive: async () => true,
+    invalidateIfActive: async () => true,
     replaceActiveSession: async (id: string) => {
       activeSessions.clear();
       activeSessions.add(sessionId);
@@ -38,7 +40,7 @@ function createRepositories() {
       };
     },
     findByTokenHash: async (): Promise<Session | null> => null,
-    findById: async () => null,
+    findById: async (): Promise<Session | null> => null,
     save: async () => ({
       id: sessionId,
       userId,
@@ -105,5 +107,129 @@ describe("authentication service", () => {
     await expect(
       service.validateRequest(request, "correlation"),
     ).rejects.toBeInstanceOf(Error);
+  });
+
+  test("logout invalidates only the server session", async () => {
+    const fixture = createRepositories();
+    let invalidated = false;
+    fixture.repositories.sessions.invalidateIfActive = async () => {
+      invalidated = true;
+      return true;
+    };
+    fixture.repositories.sessions.findById = async (): Promise<Session | null> => ({
+      id: fixture.sessionId,
+      userId: fixture.userId,
+      tokenHash: "hash",
+      status: "ACTIVE",
+      createdAt: new Date(),
+      lastActivityAt: new Date(),
+    });
+    const service = new AuthenticationService(
+      fixture.repositories as never,
+      new TestCredentialVerifier(true),
+    );
+
+    await service.logout({
+      userId: fixture.userId,
+      role: "JUDGE",
+      displayName: "Test Judge",
+      sessionId: fixture.sessionId,
+    }, "correlation");
+
+    expect(invalidated).toBe(true);
+  });
+
+  test("concurrent replacement makes a formerly active session fail validation", async () => {
+    const fixture = createRepositories();
+    fixture.repositories.sessions.findByTokenHash = async (): Promise<Session | null> => ({
+      id: fixture.sessionId,
+      userId: fixture.userId,
+      tokenHash: "hash",
+      status: "REPLACED",
+      createdAt: new Date(),
+      lastActivityAt: new Date(),
+    });
+    const service = new AuthenticationService(
+      fixture.repositories as never,
+      new TestCredentialVerifier(true),
+    );
+    const request = {
+      headers: { cookie: "gym_session=old-token" },
+    } as unknown as Request;
+
+    await expect(
+      service.validateRequest(request, "correlation"),
+    ).rejects.toThrow("Authentication required");
+  });
+
+  test("missing authentication cookie rejects protected access", async () => {
+    const fixture = createRepositories();
+    const service = new AuthenticationService(
+      fixture.repositories as never,
+      new TestCredentialVerifier(true),
+    );
+    const request = { headers: {} } as unknown as Request;
+
+    await expect(
+      service.validateRequest(request, "correlation"),
+    ).rejects.toThrow("Authentication required");
+  });
+
+  test("deactivated account cannot validate an active session", async () => {
+    const fixture = createRepositories();
+    fixture.repositories.users.findById = (async (id: string) => id === fixture.userId
+      ? {
+          id,
+          displayName: "Test Judge",
+          judgeNumber: "1",
+          role: "JUDGE" as const,
+          accountStatus: "DEACTIVATED" as const,
+        }
+      : null) as never;
+    fixture.repositories.sessions.findByTokenHash = async (): Promise<Session | null> => ({
+      id: fixture.sessionId,
+      userId: fixture.userId,
+      tokenHash: "hash",
+      status: "ACTIVE",
+      createdAt: new Date(),
+      lastActivityAt: new Date(),
+    });
+    const service = new AuthenticationService(
+      fixture.repositories as never,
+      new TestCredentialVerifier(true),
+    );
+    const request = {
+      headers: { cookie: "gym_session=active-token" },
+    } as unknown as Request;
+
+    await expect(
+      service.validateRequest(request, "correlation"),
+    ).rejects.toThrow("Authentication required");
+  });
+
+  test("expired session rejects protected access", async () => {
+    const fixture = createRepositories();
+    const expired = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    fixture.repositories.sessions.findByTokenHash = async (): Promise<Session | null> => ({
+      id: fixture.sessionId,
+      userId: fixture.userId,
+      tokenHash: "hash",
+      status: "ACTIVE",
+      createdAt: expired,
+      lastActivityAt: expired,
+    });
+    process.env.SESSION_ABSOLUTE_LIFETIME_MS = "60000";
+    const service = new AuthenticationService(
+      fixture.repositories as never,
+      new TestCredentialVerifier(true),
+    );
+    delete process.env.SESSION_ABSOLUTE_LIFETIME_MS;
+    const request = {
+      headers: { cookie: "gym_session=expired-token" },
+    } as unknown as Request;
+
+    await expect(
+      service.validateRequest(request, "correlation"),
+    ).rejects.toThrow("Authentication required");
   });
 });
