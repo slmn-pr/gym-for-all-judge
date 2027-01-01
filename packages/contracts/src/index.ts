@@ -75,3 +75,11 @@ export interface EffectiveCriterionApiDto {
   isCurrent: boolean;
   updatedAt: string;
 }
+export interface AuthPrincipalApiDto {
+  userId: string;
+  username: string;
+  role: "JUDGE" | "COMPETITION_SECRETARY" | "ADMINISTRATOR";
+  displayName: string;
+  judgeNumber?: string;
+}
+

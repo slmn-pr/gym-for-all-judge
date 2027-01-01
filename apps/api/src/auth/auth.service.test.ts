@@ -19,8 +19,11 @@ function createRepositories() {
   const sessionId = randomUUID();
   const activeSessions = new Set<string>();
   const users = {
+    findByUsername: async (username: string) => username === "test_judge"
+      ? { id: userId, username: "test_judge", displayName: "Test Judge", judgeNumber: "1", role: "JUDGE" as const, accountStatus: "ACTIVE" as const }
+      : null,
     findById: async (id: string) => id === userId
-      ? { id, displayName: "Test Judge", judgeNumber: "1", role: "JUDGE" as const, accountStatus: "ACTIVE" as const }
+      ? { id, username: "test_judge", displayName: "Test Judge", judgeNumber: "1", role: "JUDGE" as const, accountStatus: "ACTIVE" as const }
       : null,
   };
   const sessions = {
@@ -67,7 +70,7 @@ describe("authentication service", () => {
       new TestCredentialVerifier(true),
     );
 
-    const result = await service.login(fixture.userId, "secret", "correlation");
+    const result = await service.login("Test_Judge", "secret", "correlation");
     expect(result.principal.userId).toBe(fixture.userId);
     expect(result.principal.role).toBe("JUDGE");
     expect(result.sessionToken.length).toBeGreaterThan(40);
@@ -82,7 +85,7 @@ describe("authentication service", () => {
     );
 
     await expect(
-      service.login(fixture.userId, "wrong", "correlation"),
+      service.login(      "test_judge", "wrong", "correlation"),
     ).rejects.toThrow("Authentication failed");
   });
 
@@ -131,6 +134,7 @@ describe("authentication service", () => {
 
     await service.logout({
       userId: fixture.userId,
+      username: "test_judge",
       role: "JUDGE",
       displayName: "Test Judge",
       sessionId: fixture.sessionId,

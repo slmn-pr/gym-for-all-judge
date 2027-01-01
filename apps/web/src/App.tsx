@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { EntitySelect } from "./EntitySelect";
+import { JalaliDatePicker } from "./JalaliDatePicker";
 import {
   ChartNoAxesColumnIncreasing,
   Check,
@@ -24,6 +26,7 @@ type Role = "JUDGE" | "COMPETITION_SECRETARY" | "ADMINISTRATOR";
 
 interface Principal {
   userId: string;
+  username: string;
   role: Role;
   displayName: string;
   judgeNumber?: string;
@@ -71,7 +74,12 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 }
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const configuredApiOrigin = import.meta.env.VITE_API_URL as string | undefined;
+  const apiOrigin = configuredApiOrigin
+    ? (configuredApiOrigin.includes("://") ? configuredApiOrigin : `https://${configuredApiOrigin}`).replace(/\/$/, "")
+    : undefined;
+  const url = apiOrigin ? `${apiOrigin}${path}` : path;
+  const response = await fetch(url, {
     ...options,
     credentials: "include",
     headers: { "Content-Type": "application/json", ...options?.headers },
@@ -87,6 +95,22 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(message);
   }
   return response.json() as Promise<T>;
+}
+
+async function loadCompetitionOptions() {
+  const competitions = await api<Array<{ id: string; name: string; venue: string }>>("/competitions");
+  return competitions.map((competition) => ({
+    id: competition.id,
+    label: `${competition.name} — ${competition.venue}`,
+  }));
+}
+
+async function loadJudgeOptions() {
+  const judges = await api<Array<{ id: string; username: string; displayName: string; judgeNumber?: string }>>("/judges");
+  return judges.map((judge) => ({
+    id: judge.id,
+    label: `${judge.displayName} (@${judge.username}${judge.judgeNumber ? `، داور ${judge.judgeNumber}` : ""})`,
+  }));
 }
 
 const roleLabels: Record<Role, string> = {
@@ -116,7 +140,7 @@ export function App() {
       const user = await api<Principal>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          accountId: String(form.get("accountId") ?? ""),
+          username: String(form.get("username") ?? ""),
           password: String(form.get("password") ?? ""),
         }),
       });
@@ -167,8 +191,8 @@ export function App() {
             </div>
             {authError && <div className="alert error" role="alert"><Icon name="warning" /><span>{authError}</span></div>}
             <label className="field">
-              <span>شناسه کاربری</span>
-              <input name="accountId" dir="ltr" autoComplete="username" required placeholder="مثلاً 00000000-0000-..." />
+              <span>نام کاربری</span>
+              <input name="username" dir="ltr" autoComplete="username" required placeholder="مثلاً salman_13" />
             </label>
             <label className="field">
               <span>رمز عبور</span>
@@ -278,6 +302,12 @@ function JudgeWorkspace() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
+  const loadTeamOptions = useCallback(async () => {
+    if (!competitionId) return [];
+    const teams = await api<Array<{ id: string; name: string; teamNumber: string }>>(`/competitions/${competitionId}/teams`);
+    return teams.map((team) => ({ id: team.id, label: `${team.teamNumber} — ${team.name}` }));
+  }, [competitionId]);
+
   async function openForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!competitionId.trim() || !teamId.trim()) return;
@@ -306,14 +336,8 @@ function JudgeWorkspace() {
       {!form ? (
         <section className="content-panel compact-panel">
           <form onSubmit={openForm} className="form-grid">
-            <label className="field">
-              <span>شناسه مسابقه</span>
-              <input value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} dir="ltr" required />
-            </label>
-            <label className="field">
-              <span>شناسه تیم</span>
-              <input value={teamId} onChange={(event) => setTeamId(event.target.value)} dir="ltr" required />
-            </label>
+            <EntitySelect label="مسابقه" value={competitionId} onChange={setCompetitionId} load={loadCompetitionOptions} required />
+            <EntitySelect label="تیم" value={teamId} onChange={setTeamId} load={loadTeamOptions} required />
             <button className="primary-button" type="submit" disabled={loading}>{loading ? "در حال باز کردن..." : "باز کردن فرم"}</button>
           </form>
           {notice && <Notice {...notice} />}
@@ -394,8 +418,8 @@ function SecretaryWorkspace({ active }: { active: string }) {
     setLoading(true);
     setError("");
     try {
-      const result = await api<{ competitionId: string; entries: typeof progress }>(`/competitions/${competitionId}/progress`);
-      setProgress(result.entries ?? []);
+      const result = await api<{ competitionId: string; progress: typeof progress }>(`/competitions/${competitionId}/progress`);
+      setProgress(result.progress ?? []);
     } catch (caught) {
       setProgress(null);
       setError(caught instanceof Error ? caught.message : "اطلاعات پیشرفت قابل دریافت نیست.");
@@ -418,10 +442,7 @@ function SecretaryWorkspace({ active }: { active: string }) {
       />
       <section className="content-panel compact-panel">
         <form className="inline-form" onSubmit={load}>
-          <label className="field">
-            <span>شناسه مسابقه</span>
-            <input value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} dir="ltr" required />
-          </label>
+          <EntitySelect label="مسابقه" value={competitionId} onChange={setCompetitionId} load={loadCompetitionOptions} required />
           <button className="primary-button" type="submit" disabled={loading}>{loading ? "در حال دریافت..." : "نمایش وضعیت"}</button>
         </form>
         {error && <Notice type="error" text={error} />}
@@ -452,7 +473,31 @@ function SecretaryWorkspace({ active }: { active: string }) {
 
 function AdministratorWorkspace({ active }: { active: string }) {
   const [competitionId, setCompetitionId] = useState("");
+  const [competitions, setCompetitions] = useState<Array<{ id: string; name: string; competitionDate: string; venue: string; festivalType: string }>>([]);
+  const [competitionsLoading, setCompetitionsLoading] = useState(false);
+  const [competitionsError, setCompetitionsError] = useState("");
+  const [competitionDate, setCompetitionDate] = useState("");
   const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (active !== "competitions") return;
+    let activeRequest = true;
+    setCompetitionsLoading(true);
+    setCompetitionsError("");
+    api<typeof competitions>("/competitions")
+      .then((items) => {
+        if (activeRequest) setCompetitions(items);
+      })
+      .catch((caught) => {
+        if (activeRequest) setCompetitionsError(caught instanceof Error ? caught.message : "فهرست مسابقات قابل دریافت نیست.");
+      })
+      .finally(() => {
+        if (activeRequest) setCompetitionsLoading(false);
+      });
+    return () => {
+      activeRequest = false;
+    };
+  }, [active]);
 
   async function createCompetition(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -462,13 +507,14 @@ function AdministratorWorkspace({ active }: { active: string }) {
         method: "POST",
         body: JSON.stringify({
           name: String(form.get("name") ?? ""),
-          competitionDate: String(form.get("date") ?? ""),
+          competitionDate,
           venue: String(form.get("venue") ?? ""),
           festivalType: String(form.get("festivalType") ?? ""),
         }),
       });
       setCompetitionId(result.id);
-      setNotice({ type: "success", text: "مسابقه ایجاد شد و شناسه آن برای ادامه ذخیره شد." });
+      setCompetitions((items) => [...items, { id: result.id, name: String(form.get("name") ?? ""), competitionDate, venue: String(form.get("venue") ?? ""), festivalType: String(form.get("festivalType") ?? "") }]);
+      setNotice({ type: "success", text: "مسابقه ایجاد شد و در فهرست نمایش داده شد." });
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "مسابقه ایجاد نشد." });
     }
@@ -476,6 +522,7 @@ function AdministratorWorkspace({ active }: { active: string }) {
 
   async function createTeam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     if (!competitionId.trim()) {
       setNotice({ type: "error", text: "ابتدا مسابقه را انتخاب یا ایجاد کنید." });
       return;
@@ -493,7 +540,7 @@ function AdministratorWorkspace({ active }: { active: string }) {
         }),
       });
       setNotice({ type: "success", text: "تیم افزوده شد." });
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "تیم افزوده نشد." });
     }
@@ -513,23 +560,46 @@ function AdministratorWorkspace({ active }: { active: string }) {
       {notice && <Notice {...notice} />}
 
       {active === "competitions" && (
-        <section className="content-panel compact-panel">
-          <h2>مسابقه جدید</h2>
-          <form className="form-grid" onSubmit={createCompetition}>
-            <label className="field"><span>نام مسابقه</span><input name="name" required /></label>
-            <label className="field"><span>تاریخ</span><input name="date" type="date" required /></label>
-            <label className="field"><span>محل برگزاری</span><input name="venue" required /></label>
-            <label className="field"><span>نوع مسابقه یا جشنواره</span><input name="festivalType" required /></label>
-            <button className="primary-button" type="submit"><Icon name="plus" size={18} /> ایجاد مسابقه</button>
-          </form>
-          {competitionId && <div className="id-result"><span>شناسه مسابقه فعال</span><code dir="ltr">{competitionId}</code></div>}
-        </section>
+        <>
+          <section className="content-panel compact-panel">
+            <h2>مسابقه جدید</h2>
+            <form className="form-grid" onSubmit={createCompetition}>
+              <label className="field"><span>نام مسابقه</span><input name="name" required /></label>
+              <JalaliDatePicker label="تاریخ" name="date" required onValueChange={setCompetitionDate} />
+              <label className="field"><span>محل برگزاری</span><input name="venue" required /></label>
+              <label className="field"><span>نوع مسابقه یا جشنواره</span><input name="festivalType" required /></label>
+              <button className="primary-button" type="submit" disabled={!competitionDate}><Icon name="plus" size={18} /> ایجاد مسابقه</button>
+            </form>
+          </section>
+          <section className="content-panel table-panel">
+            <h2>فهرست مسابقات</h2>
+            {competitionsLoading ? (
+              <div className="empty-state"><Clock3 /><strong>در حال بارگذاری مسابقات...</strong></div>
+            ) : competitionsError ? (
+              <Notice type="error" text={competitionsError} />
+            ) : competitions.length === 0 ? (
+              <div className="empty-state"><Trophy size={28} /><strong>هنوز مسابقه‌ای ایجاد نشده است</strong><p>با فرم بالا، اولین مسابقه را ایجاد کنید.</p></div>
+            ) : (
+              <div className="progress-table" role="table" aria-label="فهرست مسابقات">
+                <div className="table-row table-head" role="row"><span role="columnheader">نام</span><span role="columnheader">تاریخ</span><span role="columnheader">مکان</span><span role="columnheader">نوع</span></div>
+                {competitions.map((competition) => (
+                  <button className="table-row tournament-row" type="button" role="row" key={competition.id} onClick={() => setCompetitionId(competition.id)}>
+                    <strong role="cell">{competition.name}</strong>
+                    <span role="cell">{new Date(`${competition.competitionDate.slice(0, 10)}T12:00:00Z`).toLocaleDateString("fa-IR")}</span>
+                    <span role="cell">{competition.venue}</span>
+                    <span role="cell">{competition.festivalType}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
       )}
 
       {active === "teams" && (
         <section className="content-panel compact-panel">
           <h2>افزودن تیم</h2>
-          <label className="field"><span>شناسه مسابقه</span><input value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} dir="ltr" /></label>
+          <EntitySelect label="مسابقه" value={competitionId} onChange={setCompetitionId} load={loadCompetitionOptions} required />
           <form className="form-grid" onSubmit={createTeam}>
             <label className="field"><span>نام تیم</span><input name="name" required /></label>
             <label className="field"><span>شماره تیم</span><input name="teamNumber" required /></label>
@@ -544,7 +614,7 @@ function AdministratorWorkspace({ active }: { active: string }) {
       {active === "judges" && (
         <section className="content-panel compact-panel">
           <h2>انتساب داور</h2>
-          <p className="section-description">انتساب‌ها باید از سمت سرور و با شناسه حساب داور و شناسه مسابقه ایجاد شوند.</p>
+          <p className="section-description">مسابقه و داور را از فهرست‌های معتبر انتخاب کنید.</p>
           <JudgeAssignmentForm competitionId={competitionId} setCompetitionId={setCompetitionId} setNotice={setNotice} />
         </section>
       )}
@@ -552,7 +622,7 @@ function AdministratorWorkspace({ active }: { active: string }) {
       {active === "corrections" && (
         <section className="content-panel compact-panel">
           <h2>اصلاح نهایی‌شده</h2>
-          <p className="section-description">برای جلوگیری از بازنویسی، هر اصلاح باید شناسه ارسال، شناسه معیار و دلیل اجباری داشته باشد.</p>
+          <p className="section-description">برای جلوگیری از بازنویسی، مسابقه، ارسال نهایی، معیار و دلیل اجباری را انتخاب کنید.</p>
           <CorrectionForm setNotice={setNotice} />
         </section>
       )}
@@ -569,8 +639,10 @@ function JudgeAssignmentForm({
   setCompetitionId: (value: string) => void;
   setNotice: (value: { type: "success" | "error" | "info"; text: string } | null) => void;
 }) {
+  const [judgeId, setJudgeId] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     if (!competitionId.trim()) {
       setNotice({ type: "error", text: "شناسه مسابقه الزامی است." });
       return;
@@ -580,12 +652,13 @@ function JudgeAssignmentForm({
       await api(`/competitions/${competitionId}/assignments`, {
         method: "POST",
         body: JSON.stringify({
-          judgeId: String(form.get("judgeId") ?? ""),
+          judgeId,
           judgeNumber: String(form.get("judgeNumber") ?? "") || undefined,
         }),
       });
       setNotice({ type: "success", text: "داور به مسابقه منتسب شد." });
-      event.currentTarget.reset();
+      setJudgeId("");
+      formElement.reset();
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "انتساب انجام نشد." });
     }
@@ -593,8 +666,8 @@ function JudgeAssignmentForm({
 
   return (
     <form className="form-grid" onSubmit={submit}>
-      <label className="field"><span>شناسه مسابقه</span><input value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} dir="ltr" required /></label>
-      <label className="field"><span>شناسه حساب داور</span><input name="judgeId" dir="ltr" required /></label>
+      <EntitySelect label="مسابقه" value={competitionId} onChange={setCompetitionId} load={loadCompetitionOptions} required />
+      <EntitySelect label="داور" value={judgeId} onChange={setJudgeId} load={loadJudgeOptions} required />
       <label className="field"><span>شماره داوری</span><input name="judgeNumber" /></label>
       <button className="primary-button" type="submit"><Icon name="plus" size={18} /> ثبت انتساب</button>
     </form>
@@ -606,16 +679,30 @@ function CorrectionForm({
 }: {
   setNotice: (value: { type: "success" | "error" | "info"; text: string } | null) => void;
 }) {
+  const [competitionId, setCompetitionId] = useState("");
+  const [submissionId, setSubmissionId] = useState("");
+  const [criterionId, setCriterionId] = useState("");
+
+  const loadSubmissionOptions = useCallback(async () => {
+    if (!competitionId) return [];
+    const submissions = await api<Array<{ id: string; teamName: string; teamNumber: string }>>(`/competitions/${competitionId}/submissions`);
+    return submissions.map((submission) => ({ id: submission.id, label: `${submission.teamNumber} — ${submission.teamName}` }));
+  }, [competitionId]);
+
+  const loadCriterionOptions = useCallback(async () => {
+    if (!competitionId || !submissionId) return [];
+    const criteria = await api<Array<{ id: string; name: string }>>(`/competitions/${competitionId}/submissions/${submissionId}/criteria`);
+    return criteria.map((criterion) => ({ id: criterion.id, label: criterion.name }));
+  }, [competitionId, submissionId]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const competitionId = String(form.get("competitionId") ?? "");
-    const submissionId = String(form.get("submissionId") ?? "");
     try {
       await api(`/competitions/${competitionId}/submissions/${submissionId}/corrections`, {
         method: "POST",
         body: JSON.stringify({
-          criterionId: String(form.get("criterionId") ?? ""),
+          criterionId,
           newValue: Number(form.get("newValue")),
           reason: String(form.get("reason") ?? ""),
         }),
@@ -628,9 +715,9 @@ function CorrectionForm({
 
   return (
     <form className="form-grid" onSubmit={submit}>
-      <label className="field"><span>شناسه مسابقه</span><input name="competitionId" dir="ltr" required /></label>
-      <label className="field"><span>شناسه ارسال نهایی</span><input name="submissionId" dir="ltr" required /></label>
-      <label className="field"><span>شناسه معیار</span><input name="criterionId" dir="ltr" required /></label>
+      <EntitySelect label="مسابقه" value={competitionId} onChange={(value) => { setCompetitionId(value); setSubmissionId(""); setCriterionId(""); }} load={loadCompetitionOptions} required />
+      <EntitySelect label="ارسال نهایی" value={submissionId} onChange={(value) => { setSubmissionId(value); setCriterionId(""); }} load={loadSubmissionOptions} required />
+      <EntitySelect label="معیار" value={criterionId} onChange={setCriterionId} load={loadCriterionOptions} required />
       <label className="field"><span>مقدار مؤثر جدید</span><input name="newValue" type="number" min="0" step="0.2" required /></label>
       <label className="field field-wide"><span>دلیل الزام‌آور اصلاح</span><textarea name="reason" rows={3} required /></label>
       <button className="primary-button" type="submit"><Icon name="check" size={18} /> تأیید و ثبت اصلاح</button>

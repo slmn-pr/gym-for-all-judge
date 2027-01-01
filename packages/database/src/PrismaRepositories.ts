@@ -1,5 +1,4 @@
 import { Role } from "@prisma/client";
-import { randomUUID } from "node:crypto";
 import type {
   AuditEvent,
   AuditEventRepository,
@@ -73,7 +72,12 @@ export class PrismaUserRepository implements UserRepository {
   async save(
     user: Omit<User, "id"> & { id?: string },
   ): Promise<User> {
+    const normalizedUsername = user.username.trim().normalize("NFKC").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(normalizedUsername)) {
+      throw new Error("Username must be 3-64 characters and use lowercase letters, numbers, dots, underscores, or hyphen");
+    }
     const data = {
+      username: normalizedUsername,
       displayName: user.displayName,
       judgeNumber: user.judgeNumber,
       role: roleToPrisma(user.role),
@@ -82,10 +86,7 @@ export class PrismaUserRepository implements UserRepository {
     const saved = user.id
       ? await this.db.client.user.update({ where: { id: user.id }, data })
       : await this.db.client.user.create({
-          data: {
-            username: user.username?.trim().toLowerCase() || `user-${randomUUID().slice(0, 12)}`,
-            ...data,
-          },
+          data,
         });
     return this.findById(saved.id) as Promise<User>;
   }

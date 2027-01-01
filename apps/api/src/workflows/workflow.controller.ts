@@ -22,7 +22,7 @@ import { WorkflowService } from "./workflow.service";
 
 const competitionSchema = z.object({
   name: z.string().trim().min(1),
-  competitionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  competitionDate: z.string().transform(normalizeDateDigits).pipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).refine((value) => {
     const [year, month, day] = value.split("-").map(Number);
     if (year === undefined || month === undefined || day === undefined) return false;
     const date = new Date(Date.UTC(year, month - 1, day));
@@ -101,6 +101,46 @@ const assignmentStatusSchema = z.object({
 @UseGuards(SessionGuard, RolesGuard)
 export class WorkflowController {
   constructor(private readonly workflows: WorkflowService) {}
+
+  @Get("competitions")
+  @Roles("JUDGE", "COMPETITION_SECRETARY", "ADMINISTRATOR")
+  async listCompetitions(@Req() request: AuthenticatedRequest) {
+    return this.workflows.listCompetitions(request.auth!);
+  }
+
+  @Get("competitions/:competitionId/teams")
+  @Roles("JUDGE", "COMPETITION_SECRETARY", "ADMINISTRATOR")
+  async listTeams(
+    @Req() request: AuthenticatedRequest,
+    @Param("competitionId") competitionId: string,
+  ) {
+    return this.workflows.listTeams(request.auth!, competitionId);
+  }
+
+  @Get("judges")
+  @Roles("ADMINISTRATOR")
+  async listJudges(@Req() request: AuthenticatedRequest) {
+    return this.workflows.listJudges(request.auth!);
+  }
+
+  @Get("competitions/:competitionId/submissions")
+  @Roles("ADMINISTRATOR")
+  async listSubmissions(
+    @Req() request: AuthenticatedRequest,
+    @Param("competitionId") competitionId: string,
+  ) {
+    return this.workflows.listSubmissions(request.auth!, competitionId);
+  }
+
+  @Get("competitions/:competitionId/submissions/:submissionId/criteria")
+  @Roles("ADMINISTRATOR")
+  async listCorrectionCriteria(
+    @Req() request: AuthenticatedRequest,
+    @Param("competitionId") competitionId: string,
+    @Param("submissionId") submissionId: string,
+  ) {
+    return this.workflows.listCorrectionCriteria(request.auth!, competitionId, submissionId);
+  }
 
   @Post("competitions")
   @Roles("ADMINISTRATOR")
@@ -323,4 +363,10 @@ function correlationIdFrom(request: Request): string {
   const value = request.headers["x-correlation-id"];
   const candidate = Array.isArray(value) ? value[0] : value;
   return candidate && candidate.length <= 128 ? candidate : randomUUID();
+}
+
+function normalizeDateDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
 }

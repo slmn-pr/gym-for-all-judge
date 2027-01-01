@@ -125,7 +125,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .field { display: grid; gap: 8px; }
 .field > span { color: #3e4858; font-size: 13px; font-weight: 700; }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   width: 100%;
   min-height: 46px;
   border: 1px solid #d7dde5;
@@ -137,11 +137,23 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   transition: border-color .15s, box-shadow .15s;
 }
 .field textarea { resize: vertical; }
-.field input:focus, .field textarea:focus {
+.field input:focus, .field textarea:focus, .field select:focus {
   border-color: #5d8b7e;
   box-shadow: 0 0 0 3px rgba(29,96,79,.10);
 }
 .login-card .field { margin-bottom: 16px; }
+.field select { appearance: auto; }
+.field-error { color: var(--danger); font-size: 12px; }
+.jalali-date-container, .jalali-date-input { width: 100%; }
+.jalali-date-input {
+  direction: rtl;
+  min-height: 46px;
+  border: 1px solid #d7dde5;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: white;
+}
 
 .primary-button, .secondary-button, .icon-button, .logout-button {
   min-height: 44px;
@@ -618,6 +630,18 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   font-size: 13px;
 }
 .table-row:last-child { border-bottom: 0; }
+.tournament-row {
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  border-radius: 0;
+  color: inherit;
+  background: white;
+  text-align: right;
+  cursor: pointer;
+}
+.tournament-row:hover { background: #f7faf8; }
 .table-head {
   min-height: 46px;
   color: #8993a1;

@@ -9,6 +9,7 @@ describe("authentication controller", () => {
       sessionToken: "opaque-token",
       principal: {
         userId: accountId,
+        username: "test_judge",
         role: "JUDGE" as const,
         displayName: "Server User",
         judgeNumber: "1",
@@ -26,7 +27,7 @@ describe("authentication controller", () => {
 
     const result = await controller.login(
       {
-        accountId: "00000000-0000-0000-0000-000000000001",
+        username: "test_judge",
         password: "secret",
         userId: "attacker-selected-user",
         role: "ADMINISTRATOR",
@@ -37,7 +38,7 @@ describe("authentication controller", () => {
     );
 
     expect(login).toHaveBeenCalledWith(
-      "00000000-0000-0000-0000-000000000001",
+      "test_judge",
       "secret",
       expect.any(String),
     );

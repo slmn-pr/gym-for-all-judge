@@ -9,6 +9,7 @@ import { SESSION_COOKIE_NAME } from "./session-cookie";
 import type { AuthPrincipal } from "./auth-principal";
 import type { SessionPolicy } from "./session-policy";
 import { readSessionCookie } from "./session-cookie";
+import { normalizeUsername } from "./credential-verifier";
 
 export interface LoginResult {
   principal: AuthPrincipal;
@@ -34,28 +35,29 @@ export class AuthenticationService {
     };
   }
 
-  async login(accountId: string, password: string, correlationId: string): Promise<LoginResult> {
-    if (this.failedLogins.isLocked(accountId)) {
-      await this.audit("AUTH_LOGIN_FAILURE", "FAILURE", undefined, accountId, correlationId, "Temporary protective control active");
+  async login(username: string, password: string, correlationId: string): Promise<LoginResult> {
+    const normalizedUsername = normalizeUsername(username);
+    if (this.failedLogins.isLocked(normalizedUsername)) {
+      await this.audit("AUTH_LOGIN_FAILURE", "FAILURE", undefined, normalizedUsername, correlationId, "Temporary protective control active");
       throw new UnauthorizedException("Authentication failed");
     }
 
-    const user = await this.repositories.users.findById(accountId);
+    const user = await this.repositories.users.findByUsername(normalizedUsername);
     if (!user || user.accountStatus !== "ACTIVE") {
-      await this.credentialVerifier.verify(accountId, password);
-      this.failedLogins.recordFailure(accountId);
+      await this.credentialVerifier.verify(normalizedUsername, password);
+      this.failedLogins.recordFailure(normalizedUsername);
       await this.audit("AUTH_LOGIN_FAILURE", "FAILURE", undefined, undefined, correlationId, "Invalid credentials");
       throw new UnauthorizedException("Authentication failed");
     }
 
-    const valid = await this.credentialVerifier.verify(accountId, password);
+    const valid = await this.credentialVerifier.verify(normalizedUsername, password, user.id);
     if (!valid) {
-      this.failedLogins.recordFailure(accountId);
+      this.failedLogins.recordFailure(normalizedUsername);
       await this.audit("AUTH_LOGIN_FAILURE", "FAILURE", user.id, user.id, correlationId, "Invalid credentials");
       throw new UnauthorizedException("Authentication failed");
     }
 
-    this.failedLogins.clear(accountId);
+    this.failedLogins.clear(normalizedUsername);
     const priorSession = await this.repositories.sessions.findActiveByUser(user.id);
     const sessionToken = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(sessionToken).digest("hex");
@@ -80,6 +82,7 @@ export class AuthenticationService {
       sessionToken,
       principal: {
         userId: user.id,
+        username: user.username,
         role: user.role,
         displayName: user.displayName,
         judgeNumber: user.judgeNumber,
@@ -149,6 +152,7 @@ export class AuthenticationService {
 
     return {
       userId: user.id,
+      username: user.username,
       role: user.role,
       displayName: user.displayName,
       judgeNumber: user.judgeNumber,

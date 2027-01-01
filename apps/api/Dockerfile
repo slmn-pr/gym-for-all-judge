@@ -16,3 +16,4 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm db:generate && pnpm build
 
 EXPOSE 3000
+CMD ["node", "apps/api/dist/main.js"]

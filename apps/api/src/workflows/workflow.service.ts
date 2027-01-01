@@ -65,6 +65,75 @@ export class WorkflowService {
     private readonly authorization: ResourceAuthorizationService,
   ) {}
 
+  async listCompetitions(principal: AuthPrincipal) {
+    this.authorization.requireRole(principal, "READ_COMPETITION");
+    const competitions = await this.repositories.competitions.list();
+    return competitions.map((competition) => ({
+      id: competition.id,
+      name: competition.name,
+      competitionDate: competition.competitionDate,
+      venue: competition.venue,
+      festivalType: competition.festivalType,
+    }));
+  }
+
+  async listTeams(principal: AuthPrincipal, competitionId: string) {
+    await this.authorization.requireCompetitionRead(principal, competitionId);
+    const teams = await this.repositories.teams.listByCompetition(competitionId);
+    return teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      teamNumber: team.teamNumber,
+      competitionId: team.competitionId,
+      performanceOrder: team.performanceOrder,
+    }));
+  }
+
+  async listJudges(principal: AuthPrincipal) {
+    this.authorization.requireRole(principal, "MANAGE_JUDGE_ACCOUNT");
+    const users = await this.database.client.user.findMany({
+      where: { role: "JUDGE", accountStatus: "ACTIVE" },
+      orderBy: { displayName: "asc" },
+    });
+    return users.map((user) => ({
+      id: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      judgeNumber: user.judgeNumber,
+    }));
+  }
+
+  async listSubmissions(principal: AuthPrincipal, competitionId: string) {
+    this.authorization.requireRole(principal, "MANAGE_COMPETITION");
+    const submissions = await this.database.client.finalSubmission.findMany({
+      where: { form: { competitionId } },
+      include: { form: { include: { team: true } } },
+      orderBy: { submittedAt: "desc" },
+    });
+    return submissions.map((submission) => ({
+      id: submission.id,
+      teamName: submission.form.team.name,
+      teamNumber: submission.form.team.teamNumber,
+      submittedAt: submission.submittedAt,
+    }));
+  }
+
+  async listCorrectionCriteria(
+    principal: AuthPrincipal,
+    competitionId: string,
+    submissionId: string,
+  ) {
+    await this.authorization.requireCorrection(principal, competitionId, submissionId, "List correction criteria");
+    const snapshots = await this.database.client.criterionSnapshot.findMany({
+      where: { finalSubmissionId: submissionId },
+      orderBy: { displayOrderSnapshot: "asc" },
+    });
+    return snapshots.map((snapshot) => ({
+      id: snapshot.criterionId,
+      name: snapshot.criterionNameSnapshot ?? snapshot.criterionKeySnapshot,
+    }));
+  }
+
   async createCompetition(principal: AuthPrincipal, input: CompetitionInput) {
     this.authorization.requireRole(principal, "MANAGE_COMPETITION");
     const competition = await this.repositories.competitions.save({
@@ -99,17 +168,49 @@ export class WorkflowService {
     if (!(await this.repositories.competitions.findById(competitionId))) {
       throw new ForbiddenException("Forbidden");
     }
-    const team = await this.repositories.teams.save({
-      competitionId,
-      name: input.name,
-      teamNumber: input.teamNumber,
-      coachName: input.coachName,
-      performanceTheme: input.performanceTheme,
-      performanceOrder: input.performanceOrder,
-      status: input.status ?? "ACTIVE",
+    const team = await this.database.client.$transaction(async (transaction) => {
+      const existingTeams = await transaction.team.findMany({
+        where: { competitionId },
+        orderBy: { performanceOrder: "asc" },
+      });
+
+      for (let index = 0; index < existingTeams.length; index += 1) {
+        await transaction.team.update({
+          where: { id: existingTeams[index]!.id },
+          data: { performanceOrder: -(index + 1) },
+        });
+      }
+
+      for (const existing of existingTeams) {
+        if (existing.performanceOrder >= input.performanceOrder) {
+          await transaction.team.update({
+            where: { id: existing.id },
+            data: { performanceOrder: existing.performanceOrder + 1 },
+          });
+        } else {
+          await transaction.team.update({
+            where: { id: existing.id },
+            data: { performanceOrder: existing.performanceOrder },
+          });
+        }
+      }
+
+      return transaction.team.create({
+        data: {
+          competitionId,
+          name: input.name,
+          teamNumber: input.teamNumber,
+          coachName: input.coachName,
+          performanceTheme: input.performanceTheme,
+          performanceOrder: input.performanceOrder,
+          status: input.status ?? "ACTIVE",
+        },
+      });
     });
-    await this.appendAudit(principal, "TEAM_CREATED", "SUCCESS", team.id, team.id, null, team);
-    return team;
+    const savedTeam = await this.repositories.teams.findById(team.id);
+    if (!savedTeam) throw new BadRequestException("Team creation could not be verified");
+    await this.appendAudit(principal, "TEAM_CREATED", "SUCCESS", savedTeam.id, savedTeam.id, null, savedTeam);
+    return savedTeam;
   }
 
   async updateTeam(principal: AuthPrincipal, teamId: string, input: Partial<TeamInput>) {

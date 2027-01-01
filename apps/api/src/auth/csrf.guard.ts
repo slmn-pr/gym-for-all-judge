@@ -16,7 +16,9 @@ export class CsrfOriginGuard implements CanActivate {
       return true;
     }
     const configuredOrigin = process.env.PUBLIC_API_ORIGIN;
-    let allowedOrigin = configuredOrigin;
+    let allowedOrigin = configuredOrigin
+      ? configuredOrigin.includes("://") ? configuredOrigin : `https://${configuredOrigin}`
+      : undefined;
     if (!allowedOrigin) {
       const host = request.get("host");
       if (host) {

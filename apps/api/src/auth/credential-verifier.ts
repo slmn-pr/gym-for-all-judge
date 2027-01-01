@@ -1,6 +1,10 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
+export function normalizeUsername(username: string): string {
+  return username.trim().normalize("NFKC").toLowerCase();
+}
+
 const scrypt = promisify(scryptCallback) as (
   password: string,
   salt: Buffer,
@@ -9,7 +13,7 @@ const scrypt = promisify(scryptCallback) as (
 ) => Promise<Buffer>;
 
 export abstract class CredentialVerifier {
-  abstract verify(accountId: string, password: string): Promise<boolean>;
+  abstract verify(username: string, password: string, legacyAccountId?: string): Promise<boolean>;
 }
 
 export async function hashPasswordAsync(
@@ -55,14 +59,15 @@ export class EnvironmentCredentialVerifier extends CredentialVerifier {
     super();
   }
 
-  async verify(accountId: string, password: string): Promise<boolean> {
+  async verify(username: string, password: string, legacyAccountId?: string): Promise<boolean> {
     const credentialsJson = process.env.AUTH_CREDENTIALS ?? this.credentialsJson;
     if (!credentialsJson) {
       return false;
     }
     try {
       const credentials = JSON.parse(credentialsJson) as Record<string, unknown>;
-      const encoded = credentials[accountId];
+      const normalized = normalizeUsername(username);
+      const encoded = credentials[normalized] ?? (legacyAccountId ? credentials[legacyAccountId] : undefined);
       if (typeof encoded !== "string") {
         await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         return false;
@@ -77,12 +82,12 @@ export class EnvironmentCredentialVerifier extends CredentialVerifier {
 export class InMemoryCredentialVerifier extends CredentialVerifier {
   private readonly credentials = new Map<string, string>();
 
-  async add(accountId: string, password: string): Promise<void> {
-    this.credentials.set(accountId, await hashPasswordAsync(password));
+  async add(username: string, password: string): Promise<void> {
+    this.credentials.set(normalizeUsername(username), await hashPasswordAsync(password));
   }
 
-  async verify(accountId: string, password: string): Promise<boolean> {
-    const encoded = this.credentials.get(accountId);
+  async verify(username: string, password: string, _legacyAccountId?: string): Promise<boolean> {
+    const encoded = this.credentials.get(normalizeUsername(username));
     if (!encoded) {
       await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
       return false;

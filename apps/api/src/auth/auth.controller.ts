@@ -20,13 +20,16 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const accountId = typeof body.accountId === "string" ? body.accountId : "";
+    const username = typeof body.username === "string"
+      ? body.username
+      : typeof body.accountId === "string" ? body.accountId : "";
     const password = typeof body.password === "string" ? body.password : "";
     const correlationId = correlationIdFrom(request);
-    const result = await this.authentication.login(accountId, password, correlationId);
+    const result = await this.authentication.login(username, password, correlationId);
     this.authentication.setSessionCookie(response, result.sessionToken);
     return {
       userId: result.principal.userId,
+      username: result.principal.username,
       role: result.principal.role,
       displayName: result.principal.displayName,
       judgeNumber: result.principal.judgeNumber,
@@ -51,6 +54,7 @@ export class AuthController {
   async me(@Req() request: AuthenticatedRequest) {
     return {
       userId: request.auth!.userId,
+      username: request.auth!.username,
       role: request.auth!.role,
       displayName: request.auth!.displayName,
       judgeNumber: request.auth!.judgeNumber,

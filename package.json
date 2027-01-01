@@ -13,9 +13,11 @@
     "db:migrate": "pnpm --filter @repo/database db:migrate",
     "db:deploy": "pnpm --filter @repo/database db:deploy",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,json,yaml,yml,md,css,html}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,yaml,yml,md,css,html}\""
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,yaml,yml,md,css,html}\"",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "prettier": "^3.7.4",
     "turbo": "^2.7.2",
     "typescript": "^5.9.3"

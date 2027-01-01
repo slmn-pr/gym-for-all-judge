@@ -19,6 +19,16 @@ class ZodValidationFilter implements ExceptionFilter {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const configuredOrigin = process.env.PUBLIC_API_ORIGIN;
+  if (configuredOrigin) {
+    const originUrl = configuredOrigin.includes("://")
+      ? configuredOrigin
+      : `https://${configuredOrigin}`;
+    app.enableCors({
+      origin: new URL(originUrl).origin,
+      credentials: true,
+    });
+  }
   app.enableShutdownHooks();
   app.useGlobalFilters(new ZodValidationFilter());
   await app.listen(process.env.PORT ? Number(process.env.PORT) : 3000);

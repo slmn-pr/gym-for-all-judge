@@ -13,6 +13,7 @@ import { Roles } from "./roles.decorator";
 function principal(role: "JUDGE" | "COMPETITION_SECRETARY" | "ADMINISTRATOR", userId = "judge-a") {
   return {
     userId,
+    username: "test_user",
     role,
     displayName: "Test",
     sessionId: "session",
