@@ -76,9 +76,16 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const configuredApiOrigin = import.meta.env.VITE_API_URL as string | undefined;
   const apiOrigin = configuredApiOrigin
-    ? (configuredApiOrigin.includes("://") ? configuredApiOrigin : `https://${configuredApiOrigin}`).replace(/\/$/, "")
-    : undefined;
-  const url = apiOrigin ? `${apiOrigin}${path}` : path;
+    ? (configuredApiOrigin.includes("://")
+        ? configuredApiOrigin
+        : configuredApiOrigin.startsWith("/")
+          ? configuredApiOrigin
+          : `https://${configuredApiOrigin}`)
+    : "/api";
+  const normalizedOrigin = apiOrigin.replace(/\/$/, "");
+  const url = path.startsWith(normalizedOrigin)
+    ? path
+    : `${normalizedOrigin}${path}`;
   const response = await fetch(url, {
     ...options,
     credentials: "include",
