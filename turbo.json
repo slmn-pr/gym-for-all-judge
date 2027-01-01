@@ -1,5 +1,13 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalEnv": [
+    "DATABASE_URL",
+    "MIGRATION_DATABASE_URL",
+    "AUTH_CREDENTIALS",
+    "NODE_ENV",
+    "PUBLIC_API_ORIGIN",
+    "VITE_API_URL"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
