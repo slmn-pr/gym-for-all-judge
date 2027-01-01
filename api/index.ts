@@ -25,10 +25,21 @@ function getServer(): Promise<Express> {
 }
 
 export default async function handler(request: unknown, response: unknown): Promise<void> {
-  const server = await getServer();
-  const expressHandler = server as unknown as (
-    request: unknown,
-    response: unknown,
-  ) => void;
-  expressHandler(request, response);
+  try {
+    const server = await getServer();
+    const expressHandler = server as unknown as (
+      request: unknown,
+      response: unknown,
+    ) => void;
+    expressHandler(request, response);
+  } catch (error) {
+    console.error("Vercel API initialization failed", error);
+    const httpResponse = response as {
+      status: (code: number) => { json: (body: unknown) => void };
+    };
+    httpResponse.status(500).json({
+      statusCode: 500,
+      message: "API initialization failed",
+    });
+  }
 }

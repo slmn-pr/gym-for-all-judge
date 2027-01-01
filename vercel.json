@@ -1,24 +1,51 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm db:deploy && pnpm --filter @repo/web build",
+  "buildCommand": "pnpm install --frozen-lockfile && pnpm build && pnpm db:generate && pnpm db:deploy",
   "outputDirectory": "apps/web/dist",
   "framework": "vite",
   "env": {
     "VITE_API_URL": "/api",
     "NODE_ENV": "production"
   },
-  "rewrites": [
+  "routes": [
     {
-      "source": "/auth/:path*",
-      "destination": "/api/auth/:path*"
+      "src": "^/auth(?:/(.*))?$",
+      "dest": "/api/auth/$1"
     },
     {
-      "source": "/api/:path*",
-      "destination": "/api"
+      "src": "^/competitions(?:/(.*))?$",
+      "dest": "/api/competitions/$1"
     },
     {
-      "source": "/:path*",
-      "destination": "/index.html"
+      "src": "^/teams(?:/(.*))?$",
+      "dest": "/api/teams/$1"
+    },
+    {
+      "src": "^/judge-assignments(?:/(.*))?$",
+      "dest": "/api/judge-assignments/$1"
+    },
+    {
+      "src": "^/scoring-configurations(?:/(.*))?$",
+      "dest": "/api/scoring-configurations/$1"
+    },
+    {
+      "src": "^/scoring-forms(?:/(.*))?$",
+      "dest": "/api/scoring-forms/$1"
+    },
+    {
+      "src": "^/health(?:/(.*))?$",
+      "dest": "/api/health/$1"
+    },
+    {
+      "src": "^/api(?:/.*)?$",
+      "dest": "/api"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/.*",
+      "dest": "/index.html"
     }
   ]
 }
