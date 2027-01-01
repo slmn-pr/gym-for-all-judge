@@ -16,6 +16,14 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,yaml,yml,md,css,html}\"",
     "test:e2e": "playwright test"
   },
+  "dependencies": {
+    "@nestjs/common": "^11.1.9",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.1.9",
+    "@nestjs/platform-express": "^11.1.9",
+    "express": "^5.1.0",
+    "reflect-metadata": "^0.2.2"
+  },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "prettier": "^3.7.4",

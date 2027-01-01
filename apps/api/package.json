@@ -20,6 +20,7 @@
     "@repo/database": "workspace:*",
     "@repo/domain": "workspace:*",
     "exceljs": "^4.4.0",
+    "express": "^5.1.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.2.1"
