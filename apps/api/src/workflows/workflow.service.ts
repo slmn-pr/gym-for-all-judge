@@ -1,6 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
-import type { PrismaRepositories, PrismaDatabase } from "@repo/database";
+import { PrismaRepositories, PrismaDatabase } from "@repo/database";
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { ResourceAuthorizationService } from "../authorization/resource-authorization.service";
 import type { Team } from "@repo/domain";
@@ -60,8 +60,8 @@ export interface ExportResult {
 @Injectable()
 export class WorkflowService {
   constructor(
-    private readonly repositories: PrismaRepositories,
-    private readonly database: PrismaDatabase,
+    @Inject(PrismaRepositories) private readonly repositories: PrismaRepositories,
+    @Inject(PrismaDatabase) private readonly database: PrismaDatabase,
     private readonly authorization: ResourceAuthorizationService,
   ) {}
 

@@ -18,6 +18,7 @@ export type ScoringFormStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
 
 export interface User {
   id: string;
+  username: string;
   displayName: string;
   judgeNumber?: string;
   role: ApplicationRole;
@@ -177,6 +178,8 @@ export interface AuditEvent {
 
 export interface UserRepository {
   findById(id: string): Promise<User | null>;
+  findByUsername(username: string): Promise<User | null>;
+  updateUsername(id: string, username: string): Promise<User>;
   save(user: Omit<User, "id"> & { id?: string }): Promise<User>;
 }
 

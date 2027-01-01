@@ -1,5 +1,5 @@
-import { ForbiddenException, Injectable } from "@nestjs/common";
-import type { PrismaRepositories } from "@repo/database";
+import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { PrismaRepositories } from "@repo/database";
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { AuthorizationPolicy, type AuthorizationCapability } from "./authorization-policy";
 
@@ -7,7 +7,7 @@ import { AuthorizationPolicy, type AuthorizationCapability } from "./authorizati
 export class ResourceAuthorizationService {
   private readonly policy = new AuthorizationPolicy();
 
-  constructor(private readonly repositories: PrismaRepositories) {}
+  constructor(@Inject(PrismaRepositories) private readonly repositories: PrismaRepositories) {}
 
   requireRole(principal: AuthPrincipal, capability: AuthorizationCapability): void {
     this.policy.require(principal.role, capability);

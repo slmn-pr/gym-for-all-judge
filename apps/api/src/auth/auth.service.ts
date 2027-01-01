@@ -1,7 +1,7 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { randomBytes, createHash } from "node:crypto";
 import type { Response, Request } from "express";
-import type { PrismaRepositories } from "@repo/database";
+import { PrismaRepositories } from "@repo/database";
 import type { Session } from "@repo/domain";
 import { CredentialVerifier } from "./credential-verifier";
 import { FailedLoginProtection } from "./failed-login-protection";
@@ -21,7 +21,7 @@ export class AuthenticationService {
   private readonly sessionPolicy: SessionPolicy;
 
   constructor(
-    private readonly repositories: PrismaRepositories,
+    @Inject(PrismaRepositories) private readonly repositories: PrismaRepositories,
     private readonly credentialVerifier: CredentialVerifier,
   ) {
     this.failedLogins = new FailedLoginProtection(

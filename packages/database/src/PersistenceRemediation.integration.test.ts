@@ -59,8 +59,8 @@ async function createScoringFixture(prisma: PrismaClient, formStatus = "IN_PROGR
   };
   await prisma.user.createMany({
     data: [
-      { id: ids.judge, displayName: "Test Judge", role: "JUDGE", updatedAt: new Date() },
-      { id: ids.admin, displayName: "Test Administrator", role: "ADMINISTRATOR", updatedAt: new Date() },
+      { id: ids.judge, username: "test-judge", displayName: "Test Judge", role: "JUDGE", updatedAt: new Date() },
+      { id: ids.admin, username: "test-admin", displayName: "Test Administrator", role: "ADMINISTRATOR", updatedAt: new Date() },
     ],
   });
   await prisma.competition.create({
@@ -486,6 +486,7 @@ test("Judge assignment and form ownership stay isolated across competitions", as
   await client.user.create({
     data: {
       id: secondJudge,
+      username: "other-judge",
       displayName: "Other Judge",
       role: "JUDGE",
     },
@@ -584,6 +585,7 @@ test("session lookup by token hash and logout invalidation", async () => {
   await client.user.create({
     data: {
       id: userId,
+      username: "session-hash-test",
       displayName: "Session Hash Test",
       role: "JUDGE",
     },
@@ -608,6 +610,7 @@ test("concurrent session replacements leave exactly one active session", async (
   await client.user.create({
     data: {
       id: userId,
+      username: "session-test-user",
       displayName: "Session Test User",
       role: "JUDGE",
     },
@@ -642,6 +645,7 @@ test("conditional session invalidation cannot resurrect a replaced session", asy
   await client.user.create({
     data: {
       id: userId,
+      username: "conditional-session-test",
       displayName: "Conditional Session Test",
       role: "JUDGE",
     },
@@ -679,6 +683,7 @@ test("deactivated account cannot create a replacement session", async () => {
   await client.user.create({
     data: {
       id: userId,
+      username: "deactivated-session-test",
       displayName: "Deactivated Session Test",
       role: "JUDGE",
       accountStatus: "DEACTIVATED",

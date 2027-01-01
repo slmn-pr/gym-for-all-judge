@@ -51,8 +51,8 @@ async function createFixture(client: PrismaClient) {
   };
   await client.user.createMany({
     data: [
-      { id: ids.judge, displayName: "Runtime Judge", role: "JUDGE", updatedAt: new Date() },
-      { id: ids.admin, displayName: "Runtime Admin", role: "ADMINISTRATOR", updatedAt: new Date() },
+      { id: ids.judge, username: "runtime-judge", displayName: "Runtime Judge", role: "JUDGE", updatedAt: new Date() },
+      { id: ids.admin, username: "runtime-admin", displayName: "Runtime Admin", role: "ADMINISTRATOR", updatedAt: new Date() },
     ],
   });
   await client.competition.create({

@@ -22,7 +22,14 @@ import { WorkflowService } from "./workflow.service";
 
 const competitionSchema = z.object({
   name: z.string().trim().min(1),
-  competitionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  competitionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    if (year === undefined || month === undefined || day === undefined) return false;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year
+      && date.getUTCMonth() === month - 1
+      && date.getUTCDate() === day;
+  }, "Invalid competition date"),
   venue: z.string().trim().min(1),
   festivalType: z.string().trim().min(1),
 });

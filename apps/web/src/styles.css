@@ -203,6 +203,204 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   background: #f7f9f8;
 }
 
+.splash-screen {
+  --splash-blue: #2375df;
+  --splash-deep-blue: #1758b9;
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  direction: ltr;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 73% 44%, rgba(178, 211, 246, .58) 0, rgba(226, 239, 250, .28) 25%, transparent 48%),
+    linear-gradient(135deg, #fffdf8 0%, #f7f9fb 52%, #eef5fb 100%);
+  color: #18314f;
+  font-family: "Vazirmatn", "Segoe UI", Arial, sans-serif;
+}
+
+.splash-screen::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 72vw;
+  height: 72vw;
+  right: -24vw;
+  top: -42vw;
+  border: 1px solid rgba(95, 150, 206, .09);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 7vw rgba(255, 255, 255, .18),
+    0 0 0 14vw rgba(174, 204, 231, .055);
+}
+
+.splash-glow {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(1px);
+}
+.splash-glow-one {
+  width: 320px;
+  height: 320px;
+  right: 5%;
+  bottom: -210px;
+  background: rgba(154, 192, 231, .16);
+}
+.splash-glow-two {
+  width: 180px;
+  height: 180px;
+  right: 42%;
+  top: -125px;
+  background: rgba(203, 190, 234, .18);
+}
+
+.splash-brand {
+  position: absolute;
+  z-index: 5;
+  top: clamp(38px, 8vh, 86px);
+  left: clamp(38px, 7vw, 112px);
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.splash-brand-mark {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px 18px 18px 7px;
+  background: linear-gradient(145deg, #55aaf7 0%, #1d78dc 72%, #175bbb 100%);
+  box-shadow:
+    inset 7px 7px 12px rgba(255, 255, 255, .22),
+    inset -6px -8px 12px rgba(21, 76, 167, .18),
+    0 15px 32px rgba(44, 111, 184, .16);
+  transform: rotate(-4deg);
+}
+.splash-brand-ring {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 4px solid rgba(255,255,255,.92);
+  border-radius: 50%;
+  border-right-color: transparent;
+  transform: rotate(-28deg);
+}
+.splash-brand-glyph {
+  color: #fff;
+  font-size: 23px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -2px;
+  transform: rotate(4deg) translateY(-1px);
+}
+.splash-brand-name strong {
+  display: block;
+  color: #1d3f64;
+  font-size: clamp(25px, 2.2vw, 34px);
+  line-height: 1;
+  letter-spacing: -1.5px;
+  white-space: nowrap;
+}
+.splash-brand-name strong span {
+  color: #557b9f;
+  font-weight: 500;
+}
+
+.splash-character-wrap {
+  position: absolute;
+  z-index: 2;
+  width: min(58vw, 760px);
+  height: min(78vh, 760px);
+  right: clamp(10px, 5vw, 82px);
+  top: 50%;
+  transform: translateY(-49%);
+}
+.gymnast-art {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 26px 28px rgba(73, 112, 151, .13));
+  animation: splash-enter .9s cubic-bezier(.2,.75,.25,1) both;
+}
+.motion-orbit {
+  position: absolute;
+  z-index: -1;
+  border: 1px solid rgba(99, 155, 208, .14);
+  border-radius: 50%;
+  transform: rotate(-18deg);
+}
+.orbit-one {
+  width: 82%;
+  height: 42%;
+  right: 3%;
+  bottom: 12%;
+}
+.orbit-two {
+  width: 60%;
+  height: 34%;
+  right: 12%;
+  bottom: 18%;
+  border-style: dashed;
+  border-color: rgba(159, 142, 205, .13);
+  transform: rotate(17deg);
+}
+.float-shape {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: float-soft 4.8s ease-in-out infinite;
+}
+.float-shape-two { animation-delay: -1.4s; }
+.float-shape-three { animation-delay: -2.7s; }
+.sparkle-trail {
+  animation: sparkle-pulse 2.8s ease-in-out infinite;
+}
+
+.splash-loading {
+  position: absolute;
+  z-index: 6;
+  left: clamp(38px, 7vw, 112px);
+  bottom: clamp(38px, 7vh, 74px);
+  width: clamp(128px, 13vw, 190px);
+}
+.loading-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(99, 132, 167, .12);
+}
+.loading-progress {
+  position: absolute;
+  width: 38%;
+  height: 100%;
+  left: -38%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #77b8f5, #277cdf);
+  animation: loading-slide 1.55s cubic-bezier(.65,.05,.35,.95) infinite;
+}
+
+@keyframes splash-enter {
+  from { opacity: 0; transform: translateY(18px) scale(.96) rotate(-2deg); }
+  to { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes float-soft {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-12px) rotate(5deg); }
+}
+@keyframes sparkle-pulse {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+@keyframes loading-slide {
+  0% { left: -38%; }
+  100% { left: 100%; }
+}
+
 .app-shell {
   min-height: 100vh;
   display: grid;
@@ -536,4 +734,67 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+@media (max-width: 900px) {
+  .splash-brand {
+    top: 28px;
+    left: 28px;
+  }
+  .splash-brand-mark {
+    width: 50px;
+    height: 50px;
+  }
+  .splash-character-wrap {
+    width: min(72vw, 660px);
+    height: min(72vh, 660px);
+    right: -8vw;
+  }
+  .splash-loading {
+    left: 28px;
+    bottom: 28px;
+  }
+}
+
+@media (max-width: 600px) {
+  .splash-screen {
+    background:
+      radial-gradient(circle at 62% 64%, rgba(178, 211, 246, .62) 0, transparent 42%),
+      linear-gradient(145deg, #fffdf8 0%, #f2f7fb 100%);
+  }
+  .splash-brand {
+    top: 22px;
+    left: 20px;
+  }
+  .splash-brand-name strong {
+    font-size: 23px;
+  }
+  .splash-brand-mark {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px 14px 14px 6px;
+  }
+  .splash-character-wrap {
+    width: 118vw;
+    height: 66vh;
+    right: -21vw;
+    top: 54%;
+  }
+  .splash-loading {
+    left: 20px;
+    bottom: 24px;
+    width: 128px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gymnast-art,
+  .float-shape,
+  .sparkle-trail,
+  .loading-progress {
+    animation: none !important;
+  }
+  .loading-progress {
+    left: 31%;
+  }
 }

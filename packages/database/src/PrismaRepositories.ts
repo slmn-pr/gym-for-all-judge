@@ -1,4 +1,5 @@
 import { Role } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import type {
   AuditEvent,
   AuditEventRepository,
@@ -40,6 +41,7 @@ export class PrismaUserRepository implements UserRepository {
     return user
       ? {
           id: user.id,
+          username: user.username,
           displayName: user.displayName,
           judgeNumber: user.judgeNumber ?? undefined,
           role: user.role === "COMPETITION_SECRETARY"
@@ -52,24 +54,39 @@ export class PrismaUserRepository implements UserRepository {
       : null;
   }
 
+  async findByUsername(username: string): Promise<User | null> {
+    const normalized = username.trim().toLowerCase();
+    if (!normalized) return null;
+    const user = await this.db.client.user.findUnique({ where: { username: normalized } });
+    return user ? this.findById(user.id) : null;
+  }
+
+  async updateUsername(id: string, username: string): Promise<User> {
+    const normalized = username.trim().toLowerCase();
+    const saved = await this.db.client.user.update({
+      where: { id },
+      data: { username: normalized },
+    });
+    return this.findById(saved.id) as Promise<User>;
+  }
+
   async save(
     user: Omit<User, "id"> & { id?: string },
   ): Promise<User> {
-    const saved = await this.db.client.user.upsert({
-      where: { id: user.id ?? "" },
-      create: {
-        displayName: user.displayName,
-        judgeNumber: user.judgeNumber,
-        role: roleToPrisma(user.role),
-        accountStatus: user.accountStatus,
-      },
-      update: {
-        displayName: user.displayName,
-        judgeNumber: user.judgeNumber,
-        role: roleToPrisma(user.role),
-        accountStatus: user.accountStatus,
-      },
-    });
+    const data = {
+      displayName: user.displayName,
+      judgeNumber: user.judgeNumber,
+      role: roleToPrisma(user.role),
+      accountStatus: user.accountStatus,
+    };
+    const saved = user.id
+      ? await this.db.client.user.update({ where: { id: user.id }, data })
+      : await this.db.client.user.create({
+          data: {
+            username: user.username?.trim().toLowerCase() || `user-${randomUUID().slice(0, 12)}`,
+            ...data,
+          },
+        });
     return this.findById(saved.id) as Promise<User>;
   }
 }
@@ -93,21 +110,20 @@ export class PrismaCompetitionRepository implements CompetitionRepository {
   async save(
     competition: Omit<Competition, "id"> & { id?: string },
   ): Promise<Competition> {
-    const saved = await this.db.client.competition.upsert({
-      where: { id: competition.id ?? "" },
-      create: {
-        name: competition.name,
-        competitionDate: competition.competitionDate,
-        venue: competition.venue,
-        festivalType: competition.festivalType,
-      },
-      update: {
-        name: competition.name,
-        competitionDate: competition.competitionDate,
-        venue: competition.venue,
-        festivalType: competition.festivalType,
-      },
-    });
+    const data = {
+      name: competition.name,
+      competitionDate: competition.competitionDate,
+      venue: competition.venue,
+      festivalType: competition.festivalType,
+    };
+    const saved = competition.id
+      ? await this.db.client.competition.update({
+          where: { id: competition.id },
+          data,
+        })
+      : await this.db.client.competition.create({
+          data,
+        });
     return (await this.findById(saved.id)) as Competition;
   }
 
@@ -162,18 +178,19 @@ export class PrismaTeamRepository implements TeamRepository {
   }
 
   async save(team: Omit<Team, "id"> & { id?: string }): Promise<Team> {
-    const saved = await this.db.client.team.upsert({
-      where: { id: team.id ?? "" },
-      create: { ...team, id: undefined },
-      update: {
-        name: team.name,
-        teamNumber: team.teamNumber,
-        coachName: team.coachName,
-        performanceTheme: team.performanceTheme,
-        performanceOrder: team.performanceOrder,
-        status: team.status,
-      },
-    });
+    const data = {
+      name: team.name,
+      teamNumber: team.teamNumber,
+      coachName: team.coachName,
+      performanceTheme: team.performanceTheme,
+      performanceOrder: team.performanceOrder,
+      status: team.status,
+    };
+    const saved = team.id
+      ? await this.db.client.team.update({ where: { id: team.id }, data })
+      : await this.db.client.team.create({
+          data: { competitionId: team.competitionId, ...data },
+        });
     return (await this.findById(saved.id)) as Team;
   }
 }
@@ -223,19 +240,19 @@ export class PrismaJudgeAssignmentRepository implements JudgeAssignmentRepositor
   async save(
     assignment: Omit<JudgeAssignment, "id"> & { id?: string },
   ): Promise<JudgeAssignment> {
-    const saved = await this.db.client.judgeAssignment.upsert({
-      where: { id: assignment.id ?? "" },
-      create: {
-        competitionId: assignment.competitionId,
-        judgeId: assignment.judgeId,
-        judgeNumber: assignment.judgeNumber,
-        status: assignment.status,
-      },
-      update: {
-        judgeNumber: assignment.judgeNumber,
-        status: assignment.status,
-      },
-    });
+    const saved = assignment.id
+      ? await this.db.client.judgeAssignment.update({
+          where: { id: assignment.id },
+          data: { judgeNumber: assignment.judgeNumber, status: assignment.status },
+        })
+      : await this.db.client.judgeAssignment.create({
+          data: {
+            competitionId: assignment.competitionId,
+            judgeId: assignment.judgeId,
+            judgeNumber: assignment.judgeNumber,
+            status: assignment.status,
+          },
+        });
     return (await this.findById(saved.id)) as JudgeAssignment;
   }
 }
@@ -333,20 +350,23 @@ export class PrismaSessionRepository implements SessionRepository {
       lastActivityAt?: Date;
     },
   ): Promise<Session> {
-    const saved = await this.db.client.session.upsert({
-      where: { id: session.id ?? "" },
-      create: {
-        userId: session.userId,
-        tokenHash: session.tokenHash,
-        status: session.status,
-      },
-      update: {
-        status: session.status,
-        lastActivityAt: session.lastActivityAt,
-        invalidationAt: session.invalidationAt,
-        invalidationReason: session.invalidationReason,
-      },
-    });
+    const saved = session.id
+      ? await this.db.client.session.update({
+          where: { id: session.id },
+          data: {
+            status: session.status,
+            lastActivityAt: session.lastActivityAt,
+            invalidationAt: session.invalidationAt,
+            invalidationReason: session.invalidationReason,
+          },
+        })
+      : await this.db.client.session.create({
+          data: {
+            userId: session.userId,
+            tokenHash: session.tokenHash,
+            status: session.status,
+          },
+        });
     return (await this.findById(saved.id)) as Session;
   }
 
@@ -458,23 +478,26 @@ export class PrismaScoringFormRepository implements ScoringFormRepository {
   }
 
   async save(form: Omit<ScoringForm, "id"> & { id?: string }): Promise<ScoringForm> {
-    const saved = await this.db.client.scoringForm.upsert({
-      where: { id: form.id ?? "" },
-      create: {
-        competitionId: form.competitionId,
-        teamId: form.teamId,
-        assignmentId: form.assignmentId,
-        configurationId: form.configurationId,
-        status: form.status,
-        revision: form.revision,
-        acknowledgedAt: form.acknowledgedAt,
-      },
-      update: {
-        status: form.status,
-        revision: form.revision,
-        acknowledgedAt: form.acknowledgedAt,
-      },
-    });
+    const saved = form.id
+      ? await this.db.client.scoringForm.update({
+          where: { id: form.id },
+          data: {
+            status: form.status,
+            revision: form.revision,
+            acknowledgedAt: form.acknowledgedAt,
+          },
+        })
+      : await this.db.client.scoringForm.create({
+          data: {
+            competitionId: form.competitionId,
+            teamId: form.teamId,
+            assignmentId: form.assignmentId,
+            configurationId: form.configurationId,
+            status: form.status,
+            revision: form.revision,
+            acknowledgedAt: form.acknowledgedAt,
+          },
+        });
     return (await this.findById(saved.id)) as ScoringForm;
   }
 
@@ -937,6 +960,30 @@ export class PrismaCorrectionRepository implements CorrectionRepository {
   }
 }
 
+function toJsonValue(value: unknown): object | undefined {
+  if (value === null || value === undefined) return undefined;
+  const normalized = normalizeJsonValue(value);
+  return normalized !== null && typeof normalized === "object"
+    ? normalized as object
+    : { value: normalized };
+}
+
+function normalizeJsonValue(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(normalizeJsonValue);
+  if (value && typeof value === "object") {
+    if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+      return normalizeJsonValue((value as { toJSON: () => unknown }).toJSON());
+    }
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, normalizeJsonValue(entry)]),
+    );
+  }
+  return value;
+}
+
 export class PrismaAuditEventRepository implements AuditEventRepository {
   constructor(private readonly db: PrismaDatabase) {}
 
@@ -957,8 +1004,8 @@ export class PrismaAuditEventRepository implements AuditEventRepository {
         teamId: event.teamId,
         targetType: event.targetType,
         targetId: event.targetId,
-        previousValue: event.previousValue as object | undefined,
-        newValue: event.newValue as object | undefined,
+        previousValue: toJsonValue(event.previousValue),
+        newValue: toJsonValue(event.newValue),
         reason: event.reason,
         correlationId: event.correlationId,
       },

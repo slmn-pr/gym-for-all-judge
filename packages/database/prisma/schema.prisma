@@ -44,6 +44,7 @@ enum ScoringFormStatus {
 
 model User {
   id            String            @id @default(uuid()) @db.Uuid
+  username      String            @unique
   displayName   String
   judgeNumber   String?
   role          Role
